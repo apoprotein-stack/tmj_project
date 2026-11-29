@@ -1,0 +1,2387 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 人體頭顱與顱底骨骼解剖檢視器 (含TMJ精細關節、顱底孔道與腦神經血管)</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts Inter & Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- 引入 Three.js 與 OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #0b111a;
+            color: #e2e8f0;
+        }
+        /* 醫療科技感深藍漸層與網格背景 */
+        #bg-overlay {
+            position: fixed;
+            inset: 0;
+            background:
+                radial-gradient(circle at 55% 48%, rgba(28, 48, 72, 0.55) 0%, rgba(10, 16, 26, 0.96) 72%),
+                linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+            background-size: 100% 100%, 44px 44px, 44px 44px;
+            pointer-events: none;
+            z-index: 0;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        /* 玻璃擬態控制面板 */
+        .glass-panel {
+            background: rgba(15, 23, 36, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+        /* 3D 標註熱點 */
+        .annotation-marker {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            cursor: pointer;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        .annotation-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 9999px;
+            background: #38bdf8;
+            border: 2px solid #ffffff;
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+            transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+        .annotation-marker:hover .annotation-dot,
+        .annotation-marker.active .annotation-dot {
+            transform: scale(1.38);
+        }
+        .annotation-label {
+            position: absolute;
+            left: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            white-space: nowrap;
+            background: rgba(15, 23, 42, 0.88);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            color: #f8fafc;
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            pointer-events: none;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+        }
+        /* 不同類型標註點顏色 */
+        .marker-base .annotation-dot {
+            background: #f59e0b;
+            box-shadow: 0 0 12px rgba(245, 158, 11, 0.95);
+        }
+        .marker-base .annotation-label {
+            border-color: rgba(245, 158, 11, 0.45);
+            color: #fef3c7;
+        }
+        .marker-artery .annotation-dot {
+            background: #f43f5e;
+            box-shadow: 0 0 12px rgba(244, 63, 94, 0.95);
+        }
+        .marker-artery .annotation-label {
+            border-color: rgba(244, 63, 94, 0.55);
+            color: #ffe4e6;
+        }
+        .marker-vein .annotation-dot {
+            background: #3b82f6;
+            box-shadow: 0 0 12px rgba(59, 130, 246, 0.95);
+        }
+        .marker-vein .annotation-label {
+            border-color: rgba(59, 130, 246, 0.55);
+            color: #dbeafe;
+        }
+        .marker-nerve .annotation-dot {
+            background: #eab308;
+            box-shadow: 0 0 12px rgba(234, 179, 8, 0.95);
+        }
+        .marker-nerve .annotation-label {
+            border-color: rgba(234, 179, 8, 0.55);
+            color: #fef9c3;
+        }
+        .marker-tmj .annotation-dot {
+            background: #10b981;
+            box-shadow: 0 0 12px rgba(16, 185, 129, 0.95);
+        }
+        .marker-tmj .annotation-label {
+            border-color: rgba(16, 185, 129, 0.55);
+            color: #d1fae5;
+        }
+
+        /* 滑桿自訂樣式 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(51, 65, 85, 0.7);
+            height: 6px;
+            border-radius: 999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+        }
+        /* 隱藏滾動條 */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.3);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 科技感醫療背景層 -->
+    <div id="bg-overlay"></div>
+
+    <!-- Three.js 3D 畫布容器 -->
+    <div id="canvas-container"></div>
+
+    <!-- 執行階段容錯提示條 -->
+    <div id="runtime-error-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 glass-panel border-rose-500/60 bg-rose-950/90 text-rose-100 px-4 py-2 rounded-xl text-xs max-w-xl shadow-xl"></div>
+
+    <!-- 3D 標註點動態容器 -->
+    <div id="annotations-layer" class="fixed inset-0 pointer-events-none z-10"></div>
+
+    <!-- 頂部標題與快捷視角列 -->
+    <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div class="glass-panel px-4 py-2.5 rounded-2xl flex items-center gap-3 pointer-events-auto">
+            <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3c-4.5 0-8 3.2-8 7.5 0 2.5 1.2 4.7 3 6.1V19a2 2 0 002 2h6a2 2 0 002-2v-2.4c1.8-1.4 3-3.6 3-6.1C20 6.2 16.5 3 12 3z"/>
+                    <circle cx="9.5" cy="11" r="1.2" fill="currentColor"/>
+                    <circle cx="14.5" cy="11" r="1.2" fill="currentColor"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-bold tracking-wide text-slate-100">3D 人體頭顱、顱底與腦神經血管圖譜</h1>
+                <p class="text-[11px] text-slate-400">連續精度雕刻模型 · TMJ 關節盤與韌帶 · 威利氏環腦動脈與神經</p>
+            </div>
+        </div>
+
+        <!-- 視角快速切換按鈕群 -->
+        <div class="glass-panel px-2.5 py-1.5 rounded-2xl flex flex-wrap items-center gap-1 pointer-events-auto">
+            <button onclick="setPresetView('threeQuarter')" class="px-2.5 py-1.5 text-xs font-medium rounded-xl hover:bg-sky-500/20 hover:text-sky-300 transition text-slate-200">3/4 經典視角</button>
+            <button onclick="setPresetView('front')" class="px-2.5 py-1.5 text-xs font-medium rounded-xl hover:bg-sky-500/20 hover:text-sky-300 transition text-slate-200">正面</button>
+            <button onclick="setPresetView('side')" class="px-2.5 py-1.5 text-xs font-medium rounded-xl hover:bg-sky-500/20 hover:text-sky-300 transition text-slate-200">右側側面</button>
+            <button onclick="setPresetView('tmjCloseUp')" class="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 transition">TMJ 關節特寫</button>
+            <button onclick="setPresetView('base')" class="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 hover:bg-amber-500/30 transition">顱底仰視</button>
+            <button onclick="setPresetView('neuroXray')" class="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300 hover:bg-rose-500/30 transition">威利氏環/神經透視</button>
+            <button onclick="setPresetView('top')" class="px-2.5 py-1.5 text-xs font-medium rounded-xl hover:bg-sky-500/20 hover:text-sky-300 transition text-slate-200">頂部</button>
+            <div class="w-px h-4 bg-slate-700 mx-0.5"></div>
+            <button onclick="resetView()" title="重置視角 (R)" class="px-2.5 py-1.5 text-xs font-medium rounded-xl bg-sky-500/20 text-sky-300 border border-sky-400/30 hover:bg-sky-500/30 transition">重置 (R)</button>
+        </div>
+    </header>
+
+    <!-- 左側控制面板 -->
+    <aside class="fixed left-3 top-20 bottom-3 z-20 w-72 max-w-[calc(100vw-24px)] flex flex-col gap-2.5 pointer-events-none">
+        <div class="glass-panel p-3.5 rounded-2xl pointer-events-auto flex flex-col gap-3 overflow-y-auto max-h-full">
+
+            <!-- 1. 神經血管檢視模式 -->
+            <div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">神經血管檢視情境</div>
+                <div class="grid grid-cols-2 gap-1.5 bg-slate-900/70 p-1 rounded-xl border border-slate-800">
+                    <button id="scene-all" onclick="applyNeuroPreset('all')" class="py-1.5 px-2 text-xs font-medium rounded-lg bg-sky-500 text-slate-950 font-semibold transition">全部顯示</button>
+                    <button id="scene-xray" onclick="applyNeuroPreset('xray')" class="py-1.5 px-2 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition">透視骨骼</button>
+                    <button id="scene-foramina" onclick="applyNeuroPreset('foramina')" class="py-1.5 px-2 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition">孔道穿行</button>
+                    <button id="scene-willis" onclick="applyNeuroPreset('willis')" class="py-1.5 px-2 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition">威利氏環/腦動脈</button>
+                </div>
+            </div>
+
+            <!-- 2. 骨骼視覺模式 -->
+            <div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">骨骼視覺模式 (X光可透視深層血管神經)</div>
+                <div class="grid grid-cols-3 gap-1 bg-slate-900/70 p-1 rounded-xl border border-slate-800">
+                    <button id="mode-solid" onclick="setRenderMode('solid')" class="py-1.5 text-xs font-medium rounded-lg bg-sky-500 text-slate-950 font-semibold transition">擬真骨骼</button>
+                    <button id="mode-xray" onclick="setRenderMode('xray')" class="py-1.5 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition">X光透視</button>
+                    <button id="mode-wire" onclick="setRenderMode('wire')" class="py-1.5 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition">拓撲網格</button>
+                </div>
+            </div>
+
+            <!-- 3. 圖層開關 -->
+            <div class="space-y-2 border-t border-slate-800/90 pt-2.5">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">骨骼與神經血管圖層開關</div>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="flex items-center gap-2 text-xs text-slate-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-[#e8dcc4] inline-block"></span>
+                        骨骼 (Skull Bones)
+                    </span>
+                    <input type="checkbox" id="toggle-bones" checked onchange="toggleLayer('bones', this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-sky-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="flex items-center gap-2 text-xs text-rose-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block shadow-[0_0_6px_#f43f5e]"></span>
+                        動脈 (Arteries - 紅)
+                    </span>
+                    <input type="checkbox" id="toggle-arteries" checked onchange="toggleLayer('arteries', this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-rose-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="flex items-center gap-2 text-xs text-blue-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shadow-[0_0_6px_#3b82f6]"></span>
+                        靜脈與靜脈竇 (Veins - 藍)
+                    </span>
+                    <input type="checkbox" id="toggle-veins" checked onchange="toggleLayer('veins', this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-blue-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="flex items-center gap-2 text-xs text-yellow-200">
+                        <span class="w-2.5 h-2.5 rounded-full bg-yellow-400 inline-block shadow-[0_0_6px_#eab308]"></span>
+                        神經 (Cranial Nerves - 金黃)
+                    </span>
+                    <input type="checkbox" id="toggle-nerves" checked onchange="toggleLayer('nerves', this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-yellow-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer pt-1 border-t border-slate-800/70">
+                    <span class="text-xs text-amber-300 font-medium">顯示下頜骨 (M 鍵隱藏看顱底)</span>
+                    <input type="checkbox" id="toggle-mandible" checked onchange="toggleMandible(this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-amber-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="text-xs text-slate-300">顱底孔道發光標示環</span>
+                    <input type="checkbox" id="toggle-foramina" onchange="toggleForaminaHighlight(this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-amber-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="text-xs text-emerald-300 font-medium">TMJ 關節盤與副韌帶</span>
+                    <input type="checkbox" id="toggle-tmj" checked onchange="toggleTMJDetail(this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-emerald-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="text-xs text-slate-300">解剖構造標註點 (28項)</span>
+                    <input type="checkbox" id="toggle-annotations" checked onchange="toggleAnnotations(this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-checked:bg-sky-500 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:w-4 after:h-4 after:rounded-full after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
+            </div>
+
+            <!-- 4. TMJ 生物力學張合滑桿 -->
+            <div class="border-t border-slate-800/90 pt-2.5">
+                <div class="flex justify-between items-center text-xs mb-1">
+                    <span class="text-slate-300 font-medium">TMJ 張合 (旋轉+前滑)</span>
+                    <span id="jaw-angle-text" class="text-emerald-400 font-mono">0.0°</span>
+                </div>
+                <input type="range" id="jaw-slider" min="0" max="35" step="0.5" value="0" oninput="updateJawOpen(this.value)" class="w-full">
+                <div class="flex justify-between items-center mt-1.5">
+                    <span class="text-[10px] text-slate-400">0-15°鉸鏈旋轉 · 15-35°髁突前滑</span>
+                    <button id="btn-chew-demo" onclick="toggleJawDemo()" class="px-2 py-0.5 text-[10px] rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 transition">模擬咀嚼</button>
+                </div>
+            </div>
+
+            <!-- 5. 虛擬方向鍵 -->
+            <div class="border-t border-slate-800/90 pt-2.5">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">方向盤 / 鍵盤旋轉</span>
+                    <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                        <input type="checkbox" id="toggle-autorotate" onchange="toggleAutoRotate(this.checked)" class="rounded accent-sky-500">
+                        自動旋轉
+                    </label>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 w-32 mx-auto">
+                    <div></div>
+                    <button onmousedown="startManualRotate('up')" onmouseup="stopManualRotate()" onmouseleave="stopManualRotate()" ontouchstart="startManualRotate('up')" ontouchend="stopManualRotate()" class="h-8 rounded-lg bg-slate-800/90 hover:bg-sky-500/30 border border-slate-700 flex items-center justify-center text-slate-200 active:scale-95 transition" title="向上轉動 (↑ / W)">▲</button>
+                    <div></div>
+                    <button onmousedown="startManualRotate('left')" onmouseup="stopManualRotate()" onmouseleave="stopManualRotate()" ontouchstart="startManualRotate('left')" ontouchend="stopManualRotate()" class="h-8 rounded-lg bg-slate-800/90 hover:bg-sky-500/30 border border-slate-700 flex items-center justify-center text-slate-200 active:scale-95 transition" title="向左轉動 (← / A)">◀</button>
+                    <button onclick="resetView()" class="h-8 rounded-lg bg-slate-800/60 hover:bg-sky-500/30 border border-slate-700 flex items-center justify-center text-[10px] text-sky-400 font-bold" title="重置視角 (R)">R</button>
+                    <button onmousedown="startManualRotate('right')" onmouseup="stopManualRotate()" onmouseleave="stopManualRotate()" ontouchstart="startManualRotate('right')" ontouchend="stopManualRotate()" class="h-8 rounded-lg bg-slate-800/90 hover:bg-sky-500/30 border border-slate-700 flex items-center justify-center text-slate-200 active:scale-95 transition" title="向右轉動 (→ / D)">▶</button>
+                    <div></div>
+                    <button onmousedown="startManualRotate('down')" onmouseup="stopManualRotate()" onmouseleave="stopManualRotate()" ontouchstart="startManualRotate('down')" ontouchend="stopManualRotate()" class="h-8 rounded-lg bg-slate-800/90 hover:bg-sky-500/30 border border-slate-700 flex items-center justify-center text-slate-200 active:scale-95 transition" title="向下轉動 (↓ / S)">▼</button>
+                    <div></div>
+                </div>
+            </div>
+
+            <!-- 6. 操作提示 -->
+            <div class="border-t border-slate-800/90 pt-2 text-[11px] text-slate-400 space-y-1">
+                <div class="flex justify-between"><span>滑鼠左鍵拖曳</span><span class="text-slate-200">360° 自由旋轉</span></div>
+                <div class="flex justify-between"><span>滑鼠滾輪 / +-</span><span class="text-slate-200">縮放遠近</span></div>
+                <div class="flex justify-between"><span>方向鍵 / WASD</span><span class="text-slate-200">平滑連續轉動</span></div>
+                <div class="flex justify-between"><span>M 鍵 / Space</span><span class="text-slate-200">隱藏下頜 / 自轉</span></div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 右側解剖知識詳情卡片 -->
+    <aside id="info-card" class="fixed right-3 top-20 z-20 w-80 max-w-[calc(100vw-24px)] glass-panel p-4 rounded-2xl transition-all duration-300 translate-x-[120%] opacity-0">
+        <div class="flex items-start justify-between gap-2 mb-2">
+            <div>
+                <span id="info-category" class="inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/30 mb-1">神經顱骨</span>
+                <h2 id="info-title" class="text-lg font-bold text-white">額骨 (Frontal Bone)</h2>
+                <p id="info-latin" class="text-xs italic text-slate-400">Os frontale</p>
+            </div>
+            <button onclick="closeInfoCard()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">✕</button>
+        </div>
+        <p id="info-desc" class="text-xs leading-relaxed text-slate-300 mb-3"></p>
+        <div class="bg-slate-900/70 p-2.5 rounded-xl border border-slate-800">
+            <div class="text-[10px] font-semibold text-sky-400 uppercase mb-1">穿行結構 / 解剖特徵</div>
+            <p id="info-clinical" class="text-[11px] text-slate-300 leading-relaxed"></p>
+        </div>
+    </aside>
+
+    <!-- 底部狀態列 -->
+    <footer class="fixed bottom-3 right-3 z-20 pointer-events-none hidden sm:block">
+        <div class="glass-panel px-3.5 py-1.5 rounded-xl text-[11px] text-slate-400 flex items-center gap-3">
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>WebGL 互動模型就緒</span>
+            <span>|</span>
+            <span>點擊 3D 標註點可檢視穿行神經與血管詳情</span>
+        </div>
+    </footer>
+
+    <script>
+        // ==========================================
+        // 1. 全域狀態變數與容錯提示
+        // ==========================================
+        let scene, camera, renderer, controls;
+        let skullGroup, craniumGroup, mandibleGroup, suturesGroup, foraminaHighlightGroup, tmjDetailGroup;
+        let arteriesGroup, veinsGroup, nervesGroup;
+        let boneMaterial, innerBoneMaterial, toothMaterial, darkCavityMaterial, sutureMaterial, cartilageMaterial, ligamentMaterial;
+        let arteryMaterial, arteryBranchMaterial, veinMaterial, veinSinusMaterial, nerveMaterial, nerveBranchMaterial;
+
+        let currentRenderMode = 'solid';
+        let showAnnotations = true;
+        let showMandible = true;
+        let showTMJDetail = true;
+        let showBones = true;
+        let showArteries = true;
+        let showVeins = true;
+        let showNerves = true;
+        let activeAnnotationId = null;
+
+        let isJawDemoActive = false;
+        let jawDemoPhase = 0;
+
+        let targetCameraPos = null;
+        let targetControlsTarget = new THREE.Vector3(0, -0.08, 0);
+        const keyState = {};
+        let manualRotateDir = null;
+
+        function showRuntimeError(msg) {
+            console.error('[3D Skull Viewer Error]:', msg);
+            const banner = document.getElementById('runtime-error-banner');
+            if (banner) {
+                banner.textContent = '3D 引擎初始化提示：' + msg;
+                banner.classList.remove('hidden');
+            }
+        }
+
+        // ==========================================
+        // 2. C2 連續平滑數學雕刻輔助函數
+        // ==========================================
+        function smoothstep(edge0, edge1, x) {
+            const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+            return t * t * (3 - 2 * t);
+        }
+
+        function gauss3(x, y, z, cx, cy, cz, sx, sy, sz) {
+            const dx = (x - cx) / sx;
+            const dy = (y - cy) / sy;
+            const dz = (z - cz) / sz;
+            return Math.exp(-0.5 * (dx * dx + dy * dy + dz * dz));
+        }
+
+        function gauss2(x, y, cx, cy, sx, sy) {
+            const dx = (x - cx) / sx;
+            const dy = (y - cy) / sy;
+            return Math.exp(-0.5 * (dx * dx + dy * dy));
+        }
+
+        // ==========================================
+        // 3. 完整醫學解剖標註點資料庫 (28 項)
+        // ==========================================
+        const ANATOMICAL_DATA = [
+            { id: 'frontal', type: 'bone', name: '額骨 (Frontal Bone)', latin: 'Os frontale', category: '神經顱骨 (Neurocranium)', position: new THREE.Vector3(0, 0.56, 0.86), desc: '構成前額、眉弓及眼眶上緣的扁平骨，內部含有額竇，保護大腦額葉。', clinical: '眉弓與眶上切跡為三叉神經第一支（眶上神經）穿出處。' },
+            { id: 'parietal', type: 'bone', name: '頂骨 (Parietal Bone)', latin: 'Os parietale', category: '神經顱骨 (Neurocranium)', position: new THREE.Vector3(0.64, 0.60, -0.15), desc: '成對的弧形扁平骨，構成顱頂兩側與上方大部分區域，前後分別與額骨、枕骨形成冠狀縫與人字縫。', clinical: '頂骨內面有腦膜中動脈前支與後支走行的動脈溝。' },
+            { id: 'temporal', type: 'bone', name: '顳骨 (Temporal Bone)', latin: 'Os temporale', category: '神經顱骨 (Neurocranium)', position: new THREE.Vector3(0.76, -0.12, -0.18), desc: '位於顱骨兩側下方，由鱗部、鼓部、乳突部及岩部組成，內藏聽覺與前庭平衡器官。', clinical: '鱗部骨壁最薄，翼點處內面緊鄰腦膜中動脈。' },
+            { id: 'occipital', type: 'bone', name: '枕骨 (Occipital Bone)', latin: 'Os occipitale', category: '神經顱骨 (Neurocranium)', position: new THREE.Vector3(0, -0.22, -0.96), desc: '構成頭顱後部及後顱窩底面，中央有巨大的枕骨大孔供延髓與脊髓相連。', clinical: '枕外隆凸（Inion）與上項線為斜方肌及項韌帶重要附著點。' },
+            { id: 'zygomatic', type: 'bone', name: '顴骨與顴弓 (Zygomatic Arch)', latin: 'Os zygomaticum', category: '面顱骨 (Viscerocranium)', position: new THREE.Vector3(0.64, -0.12, 0.58), desc: '形成臉頰高點與眼眶外側壁，向後延伸與顳骨顴突共同組成顴弓。', clinical: '咬肌起自顴弓下緣，為咀嚼閉口的主要動力肌。' },
+            { id: 'maxilla', type: 'bone', name: '上頜骨 (Maxilla)', latin: 'Maxilla', category: '面顱骨 (Viscerocranium)', position: new THREE.Vector3(0.24, -0.34, 0.86), desc: '成對的面顱核心骨，參與構成眼眶底、鼻腔側壁、硬腭前部及上牙槽。', clinical: '眶下孔位於眶下緣下方，有眶下神經與血管穿出。' },
+            { id: 'nasal', type: 'bone', name: '鼻骨與梨狀孔 (Nasal Bone)', latin: 'Os nasale', category: '面顱骨 (Viscerocranium)', position: new THREE.Vector3(0.05, 0.14, 0.99), desc: '成對的小型長方形骨片，構成鼻樑骨性支架，下方圍成梨狀孔。', clinical: '鼻骨下緣與鼻軟骨相接，顏面外傷時最易發生骨折。' },
+            { id: 'mandible', type: 'bone', name: '下頜骨 (Mandible)', latin: 'Mandibula', category: '面顱骨 (Viscerocranium)', position: new THREE.Vector3(0.32, -0.78, 0.78), desc: '顏面骨中最大、最堅硬且唯一能自由活動的骨骼，分為馬蹄形下頜體與左右下頜支。', clinical: '頦孔位於第二前臼齒下方，為下齒槽神經終末支（頦神經）出口。' },
+            { id: 'tmj_complex', type: 'tmj', name: '顳下頜關節與關節盤 (TMJ & Disc)', latin: 'Articulatio temporomandibularis', category: 'TMJ 關節複合體', position: new THREE.Vector3(0.70, -0.40, -0.06), desc: '由顳骨下頜窩、關節結節、下頜骨髁突及雙凹型纖維軟骨關節盤組成，兼具鉸鏈旋轉與向前滑動功能。', clinical: '張口初期（0-15°）為下關節腔純旋轉；大張口（15-35°）時髁突與關節盤共同沿關節結節向前下方滑移。' },
+            { id: 'tmj_ligament', type: 'tmj', name: 'TMJ 外側副韌帶與蝶下頜韌帶', latin: 'Ligamentum laterale & sphenomandibulare', category: 'TMJ 韌帶系統', position: new THREE.Vector3(0.72, -0.52, -0.06), desc: '外側副韌帶限制髁突過度向後脫位；內側蝶下頜韌帶懸吊下頜小舌，維持下頜運動軸心穩定。', clinical: '關節盤前移位或韌帶鬆弛常引起張口彈響（Clicking）與咀嚼疼痛。' },
+            { id: 'foramen_magnum', type: 'base', name: '枕骨大孔 (Foramen Magnum)', latin: 'Foramen magnum', category: '顱底孔道 (Cranial Base)', position: new THREE.Vector3(0, -0.58, -0.46), desc: '後顱窩中央最大的卵圓形孔道，連通顱腔與椎管。', clinical: '延髓與脊髓交界、雙側椎動脈、脊髓前後動脈及副神經（CN XI）脊髓根由此通過。' },
+            { id: 'occipital_condyle', type: 'base', name: '枕骨髁 (Occipital Condyle)', latin: 'Condylus occipitalis', category: '顱底結構 (Cranial Base)', position: new THREE.Vector3(0.19, -0.63, -0.41), desc: '位於枕骨大孔前外側的腎形凸起關節面，與第一頸椎（寰椎）形成寰枕關節。', clinical: '負責頭部點頭（屈伸）動作，其上方有舌下神經管穿過。' },
+            { id: 'foramen_ovale', type: 'base', name: '卵圓孔 (Foramen Ovale)', latin: 'Foramen ovale', category: '蝶骨大翼孔道', position: new THREE.Vector3(0.37, -0.53, 0.05), desc: '位於蝶骨大翼後內側的卵圓形孔道，連通中顱窩與顳下窩。', clinical: '三叉神經第三支下頜神經（CN V3）、副腦膜動脈及岩小神經由此出顱。' },
+            { id: 'foramen_spinosum', type: 'base', name: '棘孔 (Foramen Spinosum)', latin: 'Foramen spinosum', category: '蝶骨大翼孔道', position: new THREE.Vector3(0.44, -0.53, -0.02), desc: '位於卵圓孔後外側的小圓孔，位於蝶棘內側。', clinical: '腦膜中動脈（Middle meningeal artery）與下頜神經腦膜支由此進入顱腔。' },
+            { id: 'carotid_canal', type: 'base', name: '頸動脈管 (Carotid Canal)', latin: 'Canalis caroticus', category: '顳骨岩部孔道', position: new THREE.Vector3(0.42, -0.55, -0.15), desc: '位於顳骨岩部底面的大型圓孔，向內前方彎曲通向破裂孔上方。', clinical: '內頸動脈（ICA）及交感神經叢由此進入顱腔供應大腦前循環。' },
+            { id: 'jugular_foramen', type: 'base', name: '頸靜脈孔 (Jugular Foramen)', latin: 'Foramen jugulare', category: '顱底孔道 (Cranial Base)', position: new THREE.Vector3(0.48, -0.56, -0.27), desc: '位於顳骨岩部與枕骨之間的不規則裂孔，為顱底靜脈回流主幹道。', clinical: '乙狀竇匯入內頸靜脈，同時有舌咽神經（CN IX）、迷走神經（CN X）與副神經（CN XI）穿出。' },
+            { id: 'hard_palate', type: 'base', name: '硬腭與切牙孔 (Hard Palate)', latin: 'Palatum durum', category: '前顱底 / 口腔頂', position: new THREE.Vector3(0, -0.52, 0.72), desc: '由上頜骨腭突與腭骨水平板構成，分隔口腔與鼻腔。', clinical: '前方正中有切牙孔（鼻腭神經通過），後方有大腭孔（腭大神經血管通過）。' },
+            { id: 'circle_of_willis', type: 'artery', name: '威利氏環 (Circle of Willis)', latin: 'Circulus arteriosus cerebri', category: '顱內腦動脈吻合環', position: new THREE.Vector3(0.08, -0.12, 0.22), desc: '位於腦底蝶鞍上方的七邊形動脈吻合環，連接前循環（內頸動脈系統）與後循環（椎-基底動脈系統）。', clinical: '當單側頸動脈或椎動脈狹窄時提供側支循環代償；前交通與後交通動脈交界處為顱內動脈瘤好發位置。' },
+            { id: 'ica', type: 'artery', name: '內頸動脈 (Internal Carotid Artery)', latin: 'Arteria carotis interna', category: '腦動脈前循環主幹', position: new THREE.Vector3(0.20, -0.28, 0.14), desc: '經頸動脈管入顱後在海綿竇內形成「S」形頸動脈虹吸段（Carotid siphon），終末分為大腦前動脈與大腦中動脈。', clinical: '海綿竇段緊鄰外展神經（CN VI）與動眼神經，動脈瘤壓迫易導致複視。' },
+            { id: 'aca', type: 'artery', name: '大腦前動脈 (ACA)', latin: 'Arteria cerebri anterior', category: '腦動脈皮質分支', position: new THREE.Vector3(0.04, 0.36, 0.56), desc: '沿大腦縱裂繞過胼胝體膝部與體部向後拱形走行，分出額極支與胼周動脈。', clinical: '主要供應額葉與頂葉內側面（控制對側下肢運動與感覺皮質）。' },
+            { id: 'mca', type: 'artery', name: '大腦中動脈 (MCA)', latin: 'Arteria cerebri media', category: '腦動脈皮質分支', position: new THREE.Vector3(0.58, 0.08, 0.14), desc: '內頸動脈最粗大的終末延續支，向外側進入大腦外側溝並發出垂直向上的豆紋動脈深穿支。', clinical: '供應大腦外側凸面（語言區、顏面與上肢運動感覺區）及內囊基底核，為腦中風最常見受累血管。' },
+            { id: 'pca', type: 'artery', name: '大腦後動脈 (PCA)', latin: 'Arteria cerebri posterior', category: '腦動脈後循環主幹', position: new THREE.Vector3(0.26, 0.0, -0.45), desc: '由基底動脈頂端分出，接受後交通動脈吻合後繞行中腦大腦腳向後延伸至枕葉。', clinical: '供應枕葉視覺皮質與顳葉底面，阻塞時會引起對側同向偏盲。' },
+            { id: 'basilar_artery', type: 'artery', name: '基底動脈 (Basilar Artery)', latin: 'Arteria basilaris', category: '椎-基底動脈系統', position: new THREE.Vector3(0.0, -0.26, -0.10), desc: '由左右椎動脈在腦橋下緣匯合而成，沿枕骨斜坡前方上行並分出 AICA、SCA 與大腦後動脈。', clinical: '直接發出旁正中穿支供應腦橋與中腦重要生命中樞。' },
+            { id: 'sigmoid_sinus', type: 'vein', name: '橫竇與乙狀竇 (Transverse & Sigmoid Sinus)', latin: 'Sinus transversus et sigmoideus', category: '硬腦膜靜脈竇', position: new THREE.Vector3(0.62, -0.32, -0.52), desc: '匯集上矢狀竇與直竇血液，沿枕骨與顳骨乳突內面「S」形溝槽下行至頸靜脈孔。', clinical: '乳突炎若向內側侵蝕骨壁可能併發乙狀竇血栓性靜脈炎。' },
+            { id: 'internal_jugular', type: 'vein', name: '內頸靜脈 (Internal Jugular Vein)', latin: 'Vena jugularis interna', category: '頭頸部靜脈主幹', position: new THREE.Vector3(0.48, -0.82, -0.25), desc: '於頸靜脈孔處直接延續乙狀竇，沿頸動脈鞘垂直下行回流全腦靜脈血。', clinical: '臨床中心靜脈導管置入（CVC）的重要解剖標誌。' },
+            { id: 'trigeminal_v3', type: 'nerve', name: '三叉神經下頜支 (CN V3)', latin: 'Nervus mandibularis', category: '腦神經 (Cranial Nerve V)', position: new THREE.Vector3(0.42, -0.66, 0.28), desc: '三叉神經最大分支（混合性神經），經卵圓孔出顱後分出下齒槽神經進入下頜管支配下排牙齒與下唇感覺。', clinical: '同時支配咬肌、顳肌、翼內肌與翼外肌等所有咀嚼肌群。' },
+            { id: 'facial_nerve', type: 'nerve', name: '顏面神經 (CN VII)', latin: 'Nervus facialis', category: '腦神經 (Cranial Nerve VII)', position: new THREE.Vector3(0.75, -0.42, 0.05), desc: '穿行顳骨面神經管並自莖乳孔出顱，在腮腺內呈扇形分出顳支、顴支、頰支、下頜緣支與頸支。', clinical: '支配全臉表情肌運動，受損會引起同側周圍性面癱（貝爾氏麻痺）。' },
+            { id: 'vagus_complex', type: 'nerve', name: '舌咽、迷走與副神經 (CN IX, X, XI)', latin: 'N. glossopharyngeus, vagus, accessorius', category: '後組腦神經群', position: new THREE.Vector3(0.46, -0.78, -0.22), desc: '三對腦神經共同穿經頸靜脈孔出顱，沿內頸動脈與內頸靜脈之間下行至咽喉、胸腹內臟與斜方肌。', clinical: '頸靜脈孔症候群會同時導致聲音嘶啞、吞嚥困難及聳肩無力。' }
+        ];
+
+        // ==========================================
+        // 4. 高解析度寫實乾骨紋理生成器 (2048x2048 哈氏系統微孔 + 骨縫質感貼圖)
+        // ==========================================
+        function createBoneTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 2048;
+            canvas.height = 2048;
+            const ctx = canvas.getContext('2d');
+
+            // 溫暖象牙白至古銅骨色漸層基底
+            ctx.fillStyle = '#dfd0b4';
+            ctx.fillRect(0, 0, 2048, 2048);
+
+            const grad = ctx.createRadialGradient(1024, 920, 180, 1024, 1024, 1350);
+            grad.addColorStop(0, 'rgba(248, 239, 220, 0.55)');
+            grad.addColorStop(0.5, 'rgba(214, 194, 158, 0.35)');
+            grad.addColorStop(1, 'rgba(148, 122, 86, 0.55)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 2048, 2048);
+
+            // 骨質表面有機斑駁雲紋 (大理石/象牙鈣化層次)
+            for (let i = 0; i < 650; i++) {
+                const x = Math.random() * 2048;
+                const y = Math.random() * 2048;
+                const r = Math.random() * 65 + 18;
+                const patchGrad = ctx.createRadialGradient(x, y, 2, x, y, r);
+                const warm = Math.random() > 0.45;
+                patchGrad.addColorStop(0, warm ? 'rgba(162, 134, 96, 0.085)' : 'rgba(255, 249, 238, 0.09)');
+                patchGrad.addColorStop(1, 'rgba(200, 180, 150, 0)');
+                ctx.fillStyle = patchGrad;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 哈氏系統滋養孔 (Nutrient foramina & micro-pitting)
+            for (let i = 0; i < 55000; i++) {
+                const x = Math.random() * 2048;
+                const y = Math.random() * 2048;
+                const r = Math.random() * 2.2 + 0.35;
+                const isDark = Math.random() > 0.32;
+                ctx.fillStyle = isDark
+                    ? `rgba(105, 82, 54, ${Math.random() * 0.24})`
+                    : `rgba(255, 250, 240, ${Math.random() * 0.18})`;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 細微骨纖維與微裂紋紋理
+            ctx.lineWidth = 0.95;
+            for (let i = 0; i < 2400; i++) {
+                const x = Math.random() * 2048;
+                const y = Math.random() * 2048;
+                const len = Math.random() * 44 + 12;
+                const angle = (Math.random() - 0.5) * 0.55;
+                ctx.strokeStyle = `rgba(115, 90, 60, ${Math.random() * 0.14})`;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len);
+                ctx.stroke();
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            texture.anisotropy = 8;
+            return texture;
+        }
+
+        // ==========================================
+        // 5. 初始化 Three.js 場景與寫實照明
+        // ==========================================
+        function initScene() {
+            const container = document.getElementById('canvas-container');
+            if (!container) {
+                throw new Error('找不到 3D 畫布容器 #canvas-container');
+            }
+            if (typeof THREE === 'undefined') {
+                throw new Error('Three.js 核心函式庫尚未載入完成');
+            }
+
+            scene = new THREE.Scene();
+
+            const w = Math.max(1, container.clientWidth || window.innerWidth);
+            const h = Math.max(1, container.clientHeight || window.innerHeight);
+
+            camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 100);
+            camera.position.set(3.1, 0.55, 4.3);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
+            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.04;
+            container.innerHTML = '';
+            container.appendChild(renderer.domElement);
+
+            // 電影級三點攝影棚照明 + 柔和半球環境光
+            const hemiLight = new THREE.HemisphereLight(0xfff6e5, 0x162030, 0.58);
+            hemiLight.position.set(0, 6, 0);
+            scene.add(hemiLight);
+
+            const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.48);
+            keyLight.position.set(4.2, 5.5, 4.8);
+            keyLight.castShadow = true;
+            keyLight.shadow.mapSize.width = 2048;
+            keyLight.shadow.mapSize.height = 2048;
+            keyLight.shadow.bias = -0.0004;
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.34);
+            fillLight.position.set(-5.0, 1.8, 3.0);
+            scene.add(fillLight);
+
+            const baseFillLight = new THREE.DirectionalLight(0xffe4bc, 0.48);
+            baseFillLight.position.set(0.0, -5.5, 1.4);
+            scene.add(baseFillLight);
+
+            const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.68);
+            rimLight.position.set(-2.4, 3.6, -5.0);
+            scene.add(rimLight);
+
+            // OrbitControls 滑鼠互動控制
+            if (typeof THREE.OrbitControls === 'function') {
+                controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.06;
+                controls.rotateSpeed = 0.82;
+                controls.zoomSpeed = 0.92;
+                controls.panSpeed = 0.8;
+                controls.minDistance = 1.35;
+                controls.maxDistance = 10.5;
+                controls.minPolarAngle = 0.02;
+                controls.maxPolarAngle = Math.PI - 0.02;
+                controls.target.set(0, -0.08, 0);
+            } else {
+                controls = {
+                    target: new THREE.Vector3(0, -0.08, 0),
+                    minDistance: 1.35,
+                    maxDistance: 10.5,
+                    autoRotate: false,
+                    autoRotateSpeed: 1.6,
+                    update() { camera.lookAt(this.target); }
+                };
+            }
+
+            // 建立高擬真骨骼材質（強化骨質凹凸深度與柔和粗糙度）
+            const boneTex = createBoneTexture();
+            boneMaterial = new THREE.MeshStandardMaterial({
+                color: 0xe8d9be,
+                map: boneTex,
+                bumpMap: boneTex,
+                bumpScale: 0.024,
+                roughness: 0.62,
+                metalness: 0.02,
+                side: THREE.DoubleSide
+            });
+
+            innerBoneMaterial = new THREE.MeshStandardMaterial({
+                color: 0xcab694,
+                map: boneTex,
+                bumpMap: boneTex,
+                bumpScale: 0.026,
+                roughness: 0.72,
+                metalness: 0.02,
+                side: THREE.DoubleSide
+            });
+
+            toothMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xfbf8f1,
+                roughness: 0.24,
+                metalness: 0.01,
+                clearcoat: 0.42,
+                clearcoatRoughness: 0.22
+            });
+
+            darkCavityMaterial = new THREE.MeshStandardMaterial({
+                color: 0x090b10,
+                roughness: 0.96,
+                metalness: 0.0,
+                side: THREE.DoubleSide
+            });
+
+            sutureMaterial = new THREE.LineBasicMaterial({
+                color: 0x5c4a35,
+                transparent: true,
+                opacity: 0.88
+            });
+
+            cartilageMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0x2dd4bf,
+                emissive: 0x0f766e,
+                emissiveIntensity: 0.22,
+                roughness: 0.28,
+                metalness: 0.02,
+                transparent: true,
+                opacity: 0.78,
+                clearcoat: 0.35
+            });
+
+            ligamentMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xf59e0b,
+                emissive: 0x78350f,
+                emissiveIntensity: 0.2,
+                roughness: 0.42,
+                metalness: 0.02,
+                transparent: true,
+                opacity: 0.82
+            });
+
+            // 建立動脈、靜脈與神經 3D 材質
+            arteryMaterial = new THREE.MeshStandardMaterial({
+                color: 0xef4444,
+                emissive: 0x7f1d1d,
+                emissiveIntensity: 0.32,
+                roughness: 0.34,
+                metalness: 0.06
+            });
+
+            arteryBranchMaterial = new THREE.MeshStandardMaterial({
+                color: 0xfb7185,
+                emissive: 0x881337,
+                emissiveIntensity: 0.28,
+                roughness: 0.36,
+                metalness: 0.05
+            });
+
+            veinMaterial = new THREE.MeshStandardMaterial({
+                color: 0x3b82f6,
+                emissive: 0x1e3a8a,
+                emissiveIntensity: 0.32,
+                roughness: 0.36,
+                metalness: 0.06
+            });
+
+            veinSinusMaterial = new THREE.MeshStandardMaterial({
+                color: 0x2563eb,
+                emissive: 0x172554,
+                emissiveIntensity: 0.36,
+                roughness: 0.34,
+                metalness: 0.08
+            });
+
+            nerveMaterial = new THREE.MeshStandardMaterial({
+                color: 0xfacc15,
+                emissive: 0x854d0e,
+                emissiveIntensity: 0.28,
+                roughness: 0.42,
+                metalness: 0.04
+            });
+
+            nerveBranchMaterial = new THREE.MeshStandardMaterial({
+                color: 0xfde047,
+                emissive: 0x713f12,
+                emissiveIntensity: 0.24,
+                roughness: 0.44,
+                metalness: 0.04
+            });
+
+            // 建構超高精度雕刻 3D 頭顱骨骼與神經血管模型
+            buildAnatomicalSkull();
+            buildNeurovascularSystem();
+
+            // 建立 3D 標註點 DOM
+            createAnnotationElements();
+
+            // 綁定事件監聽
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', onKeyDown);
+            window.addEventListener('keyup', onKeyUp);
+        }
+
+        // ==========================================
+        // 6. 超高精度連續有機 3D 頭顱雕刻建模
+        // ==========================================
+        function buildAnatomicalSkull() {
+            skullGroup = new THREE.Group();
+            craniumGroup = new THREE.Group();
+            mandibleGroup = new THREE.Group();
+            suturesGroup = new THREE.Group();
+
+            // 1. 超高細分連續腦顱與面顱主體 (160x120 = 19,200 網格面，C2 連續場雕刻)
+            const craniumGeo = new THREE.SphereGeometry(1, 160, 120);
+            const pos = craniumGeo.attributes.position;
+
+            for (let i = 0; i < pos.count; i++) {
+                let x = pos.getX(i);
+                let y = pos.getY(i);
+                let z = pos.getZ(i);
+
+                const ax = Math.abs(x);
+                const signX = x >= 0 ? 1 : -1;
+
+                // 基礎腦顱三軸比例：前後長(Z)、兩側頂結節寬(X)、垂直高度(Y)
+                x *= 0.83;
+                y *= 0.96;
+                z *= 1.07;
+
+                // A. 額骨、額結節 (Frontal eminences) 與頂結節 (Parietal eminences)
+                const upperMask = smoothstep(-0.05, 0.55, y);
+                const postMask = smoothstep(0.15, -0.55, z);
+                const parietalBoss = gauss3(ax, y, z, 0.62, 0.52, -0.22, 0.30, 0.34, 0.44);
+                x += signX * parietalBoss * 0.095;
+                y += upperMask * postMask * 0.075;
+
+                const frontalBoss = gauss3(ax, y, z, 0.34, 0.56, 0.78, 0.26, 0.25, 0.26);
+                z += frontalBoss * 0.068;
+                y += frontalBoss * 0.032;
+
+                // B. 眉弓 (Superciliary arches)、眉間 (Glabella) 與眶上緣連續骨嵴
+                const browRidge = gauss3(ax, y, z, 0.34, 0.28, 0.92, 0.26, 0.085, 0.18);
+                const glabella = gauss3(ax, y, z, 0.0, 0.27, 0.96, 0.14, 0.09, 0.16);
+                z += browRidge * 0.082 + glabella * 0.055;
+                y -= browRidge * 0.015;
+
+                // 眶上切跡 (Supraorbital notch) 微凹
+                const supraNotch = gauss3(ax, y, z, 0.27, 0.25, 0.96, 0.045, 0.04, 0.12);
+                y += supraNotch * 0.018;
+
+                // C. 深凹顳窩 (Temporal fossa) 與上/下顳線骨嵴
+                const temporalFossa = gauss3(ax, y, z, 0.78, 0.06, 0.16, 0.22, 0.32, 0.34);
+                x -= signX * temporalFossa * 0.125;
+
+                const temporalLine = gauss3(ax, y, z, 0.72, 0.42, 0.12, 0.16, 0.10, 0.48);
+                x += signX * temporalLine * 0.028;
+
+                // D. 連續一體化面顱收窄與鼻根 (Nasion) 轉折
+                const lowerAntMask = smoothstep(0.24, -0.25, y) * smoothstep(0.10, 0.65, z);
+                x *= (1.0 - 0.23 * lowerAntMask);
+
+                const nasionDip = gauss3(ax, y, z, 0.0, 0.18, 0.97, 0.11, 0.065, 0.14);
+                z -= nasionDip * 0.058;
+
+                // E. 連續眼眶深腔雕刻（圓角四邊形解剖眼眶）
+                const orbDx = Math.abs(ax - 0.37) / 0.205;
+                const orbDy = Math.abs(y - 0.07) / 0.175;
+                const orbSuperEllipse = Math.pow(Math.pow(orbDx, 2.7) + Math.pow(orbDy, 2.7), 1.0 / 2.7);
+                if (z > 0.35 && orbSuperEllipse < 1.28) {
+                    const rimBump = gauss2(orbSuperEllipse, 0, 1.04, 0, 0.11, 1.0);
+                    z += rimBump * 0.042;
+
+                    const cavityDepth = smoothstep(0.98, 0.15, orbSuperEllipse);
+                    z -= cavityDepth * 0.44;
+                    x -= signX * cavityDepth * 0.045;
+                    y -= cavityDepth * 0.025;
+                }
+
+                // F. 連續顴骨體 (Zygomatic prominence) 與眶下緣平滑過渡
+                const zygomaBody = gauss3(ax, y, z, 0.58, -0.10, 0.64, 0.18, 0.16, 0.22);
+                x += signX * zygomaBody * 0.145;
+                z += zygomaBody * 0.115;
+
+                // G. 梨狀孔 (Piriform aperture) 鼻腔深窩雕刻
+                const nasalHalfWidth = 0.04 + 0.115 * smoothstep(0.14, -0.24, y);
+                const inNasalY = smoothstep(0.18, 0.11, y) * smoothstep(-0.29, -0.21, y);
+                const inNasalX = smoothstep(nasalHalfWidth + 0.035, nasalHalfWidth - 0.015, ax);
+                if (z > 0.45 && inNasalY > 0.01 && inNasalX > 0.01) {
+                    const nasalDepth = inNasalY * inNasalX;
+                    z -= nasalDepth * 0.40;
+                }
+
+                // H. 枕骨枕外隆凸 (Inion)、上項線 (Superior nuchal line) 與小腦窩
+                const occipMask = smoothstep(-0.35, -0.85, z);
+                const nuchalUndercut = smoothstep(-0.18, -0.68, y) * occipMask;
+                z += nuchalUndercut * 0.24;
+                y += nuchalUndercut * 0.12;
+
+                const inion = gauss3(ax, y, z, 0.0, -0.28, -0.96, 0.14, 0.08, 0.16);
+                z -= inion * 0.055;
+
+                const nuchalLine = gauss3(ax, y, z, 0.32, -0.32, -0.88, 0.26, 0.055, 0.18);
+                z -= nuchalLine * 0.032;
+
+                // I. 顱底平坦化與自然穹窿過渡
+                if (y < -0.36) {
+                    const baseBlend = smoothstep(-0.36, -0.76, y);
+                    y = THREE.MathUtils.lerp(y, -0.50, baseBlend * 0.88);
+                    z *= (1.0 - 0.10 * baseBlend);
+                    x *= (1.0 - 0.11 * baseBlend);
+                }
+
+                // J. 物理凹陷雕刻式骨縫溝槽（冠狀縫、矢狀縫、人字縫、鱗狀縫）
+                const wave = Math.sin(x * 46 + y * 40 + z * 42) * 0.013;
+                if (y > 0.04 && z > -0.35) {
+                    const coronalDist = Math.abs((z - (0.38 - y * 0.25)) + wave);
+                    if (coronalDist < 0.025) {
+                        const groove = (1.0 - coronalDist / 0.025) * 0.013;
+                        x -= signX * groove;
+                        y -= groove;
+                        z -= groove;
+                    }
+                }
+                if (y > 0.25 && z < 0.36 && z > -0.72) {
+                    const sagDist = Math.abs(x + Math.sin(z * 52) * 0.014);
+                    if (sagDist < 0.022) {
+                        const groove = (1.0 - sagDist / 0.022) * 0.013;
+                        y -= groove;
+                    }
+                }
+                if (z < -0.45 && y > -0.36) {
+                    const lambdoidDist = Math.abs((z + 0.64 + ax * 0.44 - y * 0.26) + wave);
+                    if (lambdoidDist < 0.025) {
+                        const groove = (1.0 - lambdoidDist / 0.025) * 0.013;
+                        z += groove;
+                        y -= groove * 0.5;
+                    }
+                }
+
+                pos.setXYZ(i, x, y, z);
+            }
+            craniumGeo.computeVertexNormals();
+            const craniumMesh = new THREE.Mesh(craniumGeo, boneMaterial);
+            craniumMesh.castShadow = true;
+            craniumMesh.receiveShadow = true;
+            craniumGroup.add(craniumMesh);
+
+            // 2. 立體眼眶骨性內腔襯裡 (Orbital Cone Linings)
+            [-1, 1].forEach(side => {
+                const orbitBack = new THREE.Mesh(new THREE.SphereGeometry(0.155, 24, 18), darkCavityMaterial);
+                orbitBack.position.set(side * 0.34, 0.065, 0.62);
+                orbitBack.scale.set(1.12, 0.94, 1.35);
+                craniumGroup.add(orbitBack);
+
+                const opticCanal = new THREE.Mesh(new THREE.CircleGeometry(0.032, 16), darkCavityMaterial);
+                opticCanal.position.set(side * 0.27, 0.05, 0.47);
+                opticCanal.rotation.y = side * -0.22;
+                craniumGroup.add(opticCanal);
+            });
+
+            // 3. 精細鼻骨 (Nasal Bones)、鼻中隔 (Nasal Septum) 與下鼻甲 (Inferior Nasal Conchae)
+            [-1, 1].forEach(side => {
+                const nasalBone = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.23, 0.042), boneMaterial);
+                nasalBone.position.set(side * 0.042, 0.14, 0.97);
+                nasalBone.rotation.set(-0.34, side * 0.28, side * -0.09);
+                craniumGroup.add(nasalBone);
+            });
+
+            const nasalCavity = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.33, 0.32), darkCavityMaterial);
+            nasalCavity.position.set(0, -0.09, 0.72);
+            craniumGroup.add(nasalCavity);
+
+            const septum = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.31, 0.32), innerBoneMaterial);
+            septum.position.set(0, -0.10, 0.75);
+            craniumGroup.add(septum);
+
+            [-1, 1].forEach(side => {
+                const concha = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.24, 12), innerBoneMaterial);
+                concha.position.set(side * 0.068, -0.17, 0.74);
+                concha.rotation.x = Math.PI / 2;
+                concha.scale.set(0.85, 1.0, 1.35);
+                craniumGroup.add(concha);
+            });
+
+            const antNasalSpine = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.085, 8), boneMaterial);
+            antNasalSpine.position.set(0, -0.25, 0.96);
+            antNasalSpine.rotation.x = Math.PI / 2;
+            craniumGroup.add(antNasalSpine);
+
+            // 4. 顴骨弓連續橋接結構 (Zygomatic Arches) — 加厚並貼合顳骨與顴骨
+            [-1, 1].forEach(side => {
+                const zygomaArchCurve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(side * 0.54, -0.09, 0.66),
+                    new THREE.Vector3(side * 0.72, -0.17, 0.42),
+                    new THREE.Vector3(side * 0.78, -0.25, 0.14),
+                    new THREE.Vector3(side * 0.74, -0.34, -0.16)
+                ]);
+                const archGeo = new THREE.TubeGeometry(zygomaArchCurve, 36, 0.056, 16, false);
+                archGeo.scale(0.62, 1.48, 1.0);
+                const archMesh = new THREE.Mesh(archGeo, boneMaterial);
+                archMesh.castShadow = true;
+                craniumGroup.add(archMesh);
+            });
+
+            // 5. 上頜骨齒槽弓 (Maxillary Alveolar Process) — 飽滿牙根隆起與鼻前棘銜接
+            const maxillaGeo = new THREE.CylinderGeometry(0.37, 0.34, 0.36, 56, 10, false, -Math.PI * 0.54, Math.PI * 1.08);
+            const mPos = maxillaGeo.attributes.position;
+            for (let i = 0; i < mPos.count; i++) {
+                const mx = mPos.getX(i);
+                const my = mPos.getY(i);
+                const mz = mPos.getZ(i);
+                const angle = Math.atan2(mx, mz);
+                const rootRidge = Math.cos(angle * 14) * 0.011 * smoothstep(0.14, -0.16, my);
+                const canineFossa = gauss2(Math.abs(mx), my, 0.21, 0.06, 0.08, 0.07) * 0.026;
+                mPos.setX(i, mx + Math.sin(angle) * (rootRidge - canineFossa));
+                mPos.setZ(i, mz + Math.cos(angle) * (rootRidge - canineFossa));
+            }
+            maxillaGeo.computeVertexNormals();
+            const maxillaMesh = new THREE.Mesh(maxillaGeo, boneMaterial);
+            maxillaMesh.position.set(0, -0.35, 0.56);
+            maxillaMesh.scale.set(0.98, 1.02, 1.18);
+            maxillaMesh.castShadow = true;
+            craniumGroup.add(maxillaMesh);
+
+            [-1, 1].forEach(side => {
+                const iof = new THREE.Mesh(new THREE.CircleGeometry(0.022, 16), darkCavityMaterial);
+                iof.position.set(side * 0.31, -0.21, 0.89);
+                iof.rotation.y = side * 0.35;
+                craniumGroup.add(iof);
+            });
+
+            // 6. 建構完整外顱底 (Norma Basilaris)、內顱底與 TMJ 精細複合體
+            buildCranialBaseStructures();
+            buildInternalCranialBase();
+            buildTMJDetailComplex();
+
+            // 7. 寫實牙冠形態上排牙齒 (Upper Dental Arch)
+            const upperTeethGroup = buildDentalArch(true);
+            upperTeethGroup.position.set(0, -0.52, 0.56);
+            craniumGroup.add(upperTeethGroup);
+
+            // 8. 連續高精度下頜骨 (Mandible)
+            buildRealisticMandible();
+
+            // 9. 細膩鋸齒狀骨縫線 (Cranial Sutures)
+            buildCranialSutures();
+
+            skullGroup.add(craniumGroup);
+            skullGroup.add(mandibleGroup);
+            skullGroup.add(suturesGroup);
+
+            skullGroup.position.set(0, 0.08, 0);
+            scene.add(skullGroup);
+        }
+
+        /**
+         * 建構外顱底 (Norma Basilaris) 完整骨骼結構與發光孔道標示環
+         */
+        function buildCranialBaseStructures() {
+            const baseGroup = new THREE.Group();
+            foraminaHighlightGroup = new THREE.Group();
+            foraminaHighlightGroup.visible = false;
+
+            const addForamen = (x, y, z, rx, rz, rotX = Math.PI / 2, rotY = 0, rotZ = 0, addRing = true) => {
+                const holeGeo = new THREE.CircleGeometry(1, 24);
+                const hole = new THREE.Mesh(holeGeo, darkCavityMaterial);
+                hole.position.set(x, y, z);
+                hole.rotation.set(rotX, rotY, rotZ);
+                hole.scale.set(rx, rz, 1);
+                baseGroup.add(hole);
+
+                if (addRing) {
+                    const ringGeo = new THREE.RingGeometry(1.02, 1.32, 24);
+                    const ringMat = new THREE.MeshBasicMaterial({
+                        color: 0xf59e0b,
+                        side: THREE.DoubleSide,
+                        transparent: true,
+                        opacity: 0.78
+                    });
+                    const ring = new THREE.Mesh(ringGeo, ringMat);
+                    ring.position.set(x, y - 0.004, z);
+                    ring.rotation.set(rotX, rotY, rotZ);
+                    ring.scale.set(rx, rz, 1);
+                    foraminaHighlightGroup.add(ring);
+                }
+            };
+
+            // --- A. 前部硬腭區 (Hard Palate) ---
+            const palateGeo = new THREE.CylinderGeometry(0.32, 0.30, 0.045, 32, 1, false, -Math.PI * 0.5, Math.PI);
+            const palateMesh = new THREE.Mesh(palateGeo, innerBoneMaterial);
+            palateMesh.position.set(0, -0.50, 0.56);
+            palateMesh.scale.set(0.95, 1.0, 1.18);
+            baseGroup.add(palateMesh);
+
+            const medianPalatineSuture = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.05, 0.44), sutureMaterial);
+            medianPalatineSuture.position.set(0, -0.502, 0.68);
+            baseGroup.add(medianPalatineSuture);
+
+            const transPalatineSuture = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.008), sutureMaterial);
+            transPalatineSuture.position.set(0, -0.502, 0.52);
+            baseGroup.add(transPalatineSuture);
+
+            const pns = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.07, 8), boneMaterial);
+            pns.position.set(0, -0.50, 0.43);
+            pns.rotation.x = -Math.PI / 2;
+            baseGroup.add(pns);
+
+            addForamen(0, -0.526, 0.84, 0.024, 0.032, Math.PI / 2, 0, 0, true);
+            [-1, 1].forEach(side => {
+                addForamen(side * 0.20, -0.526, 0.49, 0.020, 0.024, Math.PI / 2, 0, 0, true);
+            });
+
+            // --- B. 中部鼻後孔 (Choanae)、犁骨 (Vomer) 與蝶骨翼突 ---
+            const vomer = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.22, 0.24), innerBoneMaterial);
+            vomer.position.set(0, -0.41, 0.34);
+            baseGroup.add(vomer);
+
+            [-1, 1].forEach(side => {
+                const choanaHole = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.22), darkCavityMaterial);
+                choanaHole.position.set(side * 0.095, -0.41, 0.38);
+                baseGroup.add(choanaHole);
+
+                const medPlate = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.20, 0.13), boneMaterial);
+                medPlate.position.set(side * 0.18, -0.44, 0.28);
+                medPlate.rotation.y = side * 0.18;
+                baseGroup.add(medPlate);
+
+                const hamulus = new THREE.Mesh(new THREE.ConeGeometry(0.013, 0.052, 8), boneMaterial);
+                hamulus.position.set(side * 0.18, -0.55, 0.26);
+                hamulus.rotation.set(Math.PI + 0.35, 0, side * -0.25);
+                baseGroup.add(hamulus);
+
+                const latPlate = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.20, 0.17), boneMaterial);
+                latPlate.position.set(side * 0.26, -0.44, 0.22);
+                latPlate.rotation.y = side * -0.36;
+                baseGroup.add(latPlate);
+
+                const pterygoidFossa = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.18, 0.11), darkCavityMaterial);
+                pterygoidFossa.position.set(side * 0.22, -0.44, 0.21);
+                baseGroup.add(pterygoidFossa);
+            });
+
+            // --- C. 蝶骨大翼、顳骨岩部 (Petrous Temporal) 與外顱底關鍵孔道 ---
+            [-1, 1].forEach(side => {
+                const petrousGeo = new THREE.CylinderGeometry(0.072, 0.118, 0.54, 16);
+                const petrous = new THREE.Mesh(petrousGeo, innerBoneMaterial);
+                petrous.position.set(side * 0.37, -0.50, -0.16);
+                petrous.rotation.set(0, side * 0.68, Math.PI / 2);
+                petrous.scale.set(0.85, 1.0, 1.15);
+                baseGroup.add(petrous);
+
+                addForamen(side * 0.37, -0.515, 0.05, 0.036, 0.022, Math.PI / 2, 0, side * 0.35, true);
+                addForamen(side * 0.44, -0.515, -0.02, 0.017, 0.017, Math.PI / 2, 0, 0, true);
+                addForamen(side * 0.23, -0.515, 0.01, 0.028, 0.022, Math.PI / 2, 0, side * -0.3, true);
+                addForamen(side * 0.42, -0.535, -0.15, 0.034, 0.034, Math.PI / 2, 0, 0, true);
+                addForamen(side * 0.48, -0.545, -0.27, 0.046, 0.030, Math.PI / 2, 0, side * -0.4, true);
+
+                const glenoidFossa = new THREE.Mesh(new THREE.SphereGeometry(0.084, 16, 12), darkCavityMaterial);
+                glenoidFossa.position.set(side * 0.67, -0.47, -0.09);
+                glenoidFossa.scale.set(1.22, 0.42, 0.85);
+                baseGroup.add(glenoidFossa);
+
+                // 乳突 (Mastoid process) — 有機圓錐形並自然融入顳骨側壁
+                const mastoid = new THREE.Mesh(new THREE.SphereGeometry(0.115, 22, 18), boneMaterial);
+                mastoid.position.set(side * 0.70, -0.52, -0.35);
+                mastoid.rotation.set(0.22, 0, side * -0.16);
+                mastoid.scale.set(0.78, 1.38, 1.18);
+                mastoid.castShadow = true;
+                baseGroup.add(mastoid);
+
+                // 莖突 (Styloid process) — 纖細骨針位於乳突前內側
+                const styloid = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.20, 12), boneMaterial);
+                styloid.position.set(side * 0.54, -0.59, -0.22);
+                styloid.rotation.set(Math.PI - 0.30, 0, side * -0.15);
+                baseGroup.add(styloid);
+
+                addForamen(side * 0.63, -0.545, -0.29, 0.016, 0.016, Math.PI / 2, 0, 0, true);
+            });
+
+            // --- C. 蝶骨大翼、顳骨岩部 (Petrous Temporal) 與外顱底關鍵孔道 ---
+            [-1, 1].forEach(side => {
+                const petrousGeo = new THREE.CylinderGeometry(0.075, 0.125, 0.56, 16);
+                const petrous = new THREE.Mesh(petrousGeo, innerBoneMaterial);
+                petrous.position.set(side * 0.38, -0.52, -0.16);
+                petrous.rotation.set(0, side * 0.68, Math.PI / 2);
+                petrous.scale.set(0.85, 1.0, 1.15);
+                baseGroup.add(petrous);
+
+                addForamen(side * 0.37, -0.535, 0.05, 0.036, 0.022, Math.PI / 2, 0, side * 0.35, true);
+                addForamen(side * 0.44, -0.535, -0.02, 0.017, 0.017, Math.PI / 2, 0, 0, true);
+                addForamen(side * 0.23, -0.535, 0.01, 0.028, 0.022, Math.PI / 2, 0, side * -0.3, true);
+                addForamen(side * 0.42, -0.555, -0.15, 0.034, 0.034, Math.PI / 2, 0, 0, true);
+                addForamen(side * 0.48, -0.565, -0.27, 0.046, 0.030, Math.PI / 2, 0, side * -0.4, true);
+
+                const glenoidFossa = new THREE.Mesh(new THREE.SphereGeometry(0.088, 16, 12), darkCavityMaterial);
+                glenoidFossa.position.set(side * 0.68, -0.49, -0.09);
+                glenoidFossa.scale.set(1.25, 0.45, 0.85);
+                baseGroup.add(glenoidFossa);
+
+                const mastoid = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.30, 18), boneMaterial);
+                mastoid.position.set(side * 0.72, -0.60, -0.35);
+                mastoid.rotation.set(Math.PI - 0.16, 0, side * -0.20);
+                mastoid.scale.set(0.82, 1.0, 1.25);
+                mastoid.castShadow = true;
+                baseGroup.add(mastoid);
+
+                const styloid = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.25, 12), boneMaterial);
+                styloid.position.set(side * 0.56, -0.64, -0.22);
+                styloid.rotation.set(Math.PI - 0.30, 0, side * -0.15);
+                baseGroup.add(styloid);
+
+                addForamen(side * 0.64, -0.565, -0.29, 0.016, 0.016, Math.PI / 2, 0, 0, true);
+            });
+
+            // --- D. 後部枕骨區：斜坡 (Clivus)、枕骨大孔 (Foramen Magnum) 與枕骨髁 ---
+            const clivus = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.075, 0.34), innerBoneMaterial);
+            clivus.position.set(0, -0.54, -0.14);
+            clivus.rotation.x = 0.22;
+            baseGroup.add(clivus);
+
+            const pharyngealTubercle = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 10), boneMaterial);
+            pharyngealTubercle.position.set(0, -0.57, -0.12);
+            baseGroup.add(pharyngealTubercle);
+
+            addForamen(0, -0.585, -0.46, 0.148, 0.182, Math.PI / 2, 0, 0, true);
+
+            const foramenRim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.024, 14, 32), boneMaterial);
+            foramenRim.position.set(0, -0.58, -0.46);
+            foramenRim.rotation.x = Math.PI / 2;
+            foramenRim.scale.set(0.96, 1.18, 1.0);
+            baseGroup.add(foramenRim);
+
+            [-1, 1].forEach(side => {
+                const condyle = new THREE.Mesh(new THREE.SphereGeometry(0.068, 18, 14), boneMaterial);
+                condyle.position.set(side * 0.185, -0.635, -0.41);
+                condyle.rotation.set(0.12, side * 0.38, side * -0.15);
+                condyle.scale.set(0.68, 0.62, 1.55);
+                condyle.castShadow = true;
+                baseGroup.add(condyle);
+
+                addForamen(side * 0.21, -0.585, -0.35, 0.020, 0.020, Math.PI / 2, side * 0.4, 0, true);
+            });
+
+            const extOccipCrest = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.045, 0.34), boneMaterial);
+            extOccipCrest.position.set(0, -0.53, -0.78);
+            extOccipCrest.rotation.x = -0.38;
+            baseGroup.add(extOccipCrest);
+
+            craniumGroup.add(baseGroup);
+            craniumGroup.add(foraminaHighlightGroup);
+        }
+
+        /**
+         * 建構內顱底 (Internal Cranial Base) 三階顱窩與蝶鞍 (Sella Turcica)
+         */
+        function buildInternalCranialBase() {
+            const internalGroup = new THREE.Group();
+
+            const antFossaFloor = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.04, 0.56), innerBoneMaterial);
+            antFossaFloor.position.set(0, -0.10, 0.58);
+            internalGroup.add(antFossaFloor);
+
+            const cristaGalli = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 8), boneMaterial);
+            cristaGalli.position.set(0, -0.02, 0.66);
+            cristaGalli.scale.set(0.4, 1.0, 1.6);
+            internalGroup.add(cristaGalli);
+
+            [-1, 1].forEach(side => {
+                const lesserWing = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.045, 0.12), boneMaterial);
+                lesserWing.position.set(side * 0.26, -0.14, 0.30);
+                lesserWing.rotation.y = side * -0.25;
+                internalGroup.add(lesserWing);
+
+                const antClinoid = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.10, 8), boneMaterial);
+                antClinoid.position.set(side * 0.13, -0.14, 0.22);
+                antClinoid.rotation.x = -Math.PI / 2;
+                internalGroup.add(antClinoid);
+            });
+
+            const sellaBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.22), innerBoneMaterial);
+            sellaBase.position.set(0, -0.26, 0.12);
+            internalGroup.add(sellaBase);
+
+            const dorsumSellae = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.035), boneMaterial);
+            dorsumSellae.position.set(0, -0.17, 0.02);
+            internalGroup.add(dorsumSellae);
+
+            const internalClivus = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.48), innerBoneMaterial);
+            internalClivus.position.set(0, -0.34, -0.24);
+            internalClivus.rotation.x = 0.52;
+            internalGroup.add(internalClivus);
+
+            craniumGroup.add(internalGroup);
+        }
+
+        /**
+         * 建構顳下頜關節 (TMJ) 精細結構：關節結節、外耳道骨緣、雙凹關節盤與內外側/蝶下頜韌帶
+         */
+        function buildTMJDetailComplex() {
+            tmjDetailGroup = new THREE.Group();
+
+            [-1, 1].forEach(side => {
+                const tubercle = new THREE.Mesh(new THREE.SphereGeometry(0.055, 18, 14), boneMaterial);
+                tubercle.position.set(side * 0.67, -0.44, 0.01);
+                tubercle.scale.set(1.25, 0.62, 0.95);
+                tmjDetailGroup.add(tubercle);
+
+                const postTubercle = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 12), innerBoneMaterial);
+                postTubercle.position.set(side * 0.69, -0.45, -0.19);
+                postTubercle.scale.set(1.1, 0.65, 0.75);
+                tmjDetailGroup.add(postTubercle);
+
+                const meatusRing = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.014, 12, 24), boneMaterial);
+                meatusRing.position.set(side * 0.85, -0.42, -0.25);
+                meatusRing.rotation.y = Math.PI / 2;
+                tmjDetailGroup.add(meatusRing);
+
+                const meatusHole = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.06, 16), darkCavityMaterial);
+                meatusHole.position.set(side * 0.82, -0.42, -0.25);
+                meatusHole.rotation.z = Math.PI / 2;
+                tmjDetailGroup.add(meatusHole);
+
+                const disc = new THREE.Mesh(new THREE.SphereGeometry(0.056, 20, 14), cartilageMaterial);
+                disc.position.set(side * 0.66, -0.34, -0.06);
+                disc.scale.set(1.45, 0.24, 0.92);
+                disc.rotation.x = 0.14;
+                tmjDetailGroup.add(disc);
+
+                const latLigCurve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(side * 0.73, -0.44, 0.00),
+                    new THREE.Vector3(side * 0.72, -0.52, -0.06),
+                    new THREE.Vector3(side * 0.68, -0.60, -0.11)
+                ]);
+                const latLigMesh = new THREE.Mesh(new THREE.TubeGeometry(latLigCurve, 18, 0.011, 10, false), ligamentMaterial);
+                tmjDetailGroup.add(latLigMesh);
+
+                const sphenoLigCurve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(side * 0.36, -0.48, 0.16),
+                    new THREE.Vector3(side * 0.45, -0.64, 0.06),
+                    new THREE.Vector3(side * 0.56, -0.78, -0.02)
+                ]);
+                const sphenoLigMesh = new THREE.Mesh(new THREE.TubeGeometry(sphenoLigCurve, 18, 0.010, 10, false), ligamentMaterial);
+                tmjDetailGroup.add(sphenoLigMesh);
+            });
+
+            craniumGroup.add(tmjDetailGroup);
+        }
+
+        /**
+         * 建構真實牙冠解剖形態（門齒、犬齒、前臼齒、臼齒）的 28 顆牙弓
+         */
+        function buildDentalArch(isUpper) {
+            const archGroup = new THREE.Group();
+            const teethCount = 14;
+            const radiusX = isUpper ? 0.32 : 0.295;
+            const radiusZ = isUpper ? 0.38 : 0.355;
+
+            for (let i = 0; i < teethCount; i++) {
+                const t = (i / (teethCount - 1)) * 2 - 1;
+                const angle = t * (Math.PI * 0.45);
+                const tx = Math.sin(angle) * radiusX;
+                const tz = Math.cos(angle) * radiusZ;
+
+                const distFromCenter = Math.abs(t);
+                let w = 0.044, h = 0.095, d = 0.040;
+                if (distFromCenter < 0.16) {
+                    w = 0.052; h = 0.105; d = 0.036;
+                } else if (distFromCenter < 0.32) {
+                    w = 0.043; h = 0.098; d = 0.036;
+                } else if (distFromCenter < 0.48) {
+                    w = 0.046; h = 0.112; d = 0.048;
+                } else if (distFromCenter < 0.72) {
+                    w = 0.050; h = 0.088; d = 0.056;
+                } else {
+                    w = 0.062; h = 0.082; d = 0.066;
+                }
+
+                const toothGeo = new THREE.SphereGeometry(0.5, 16, 14);
+                const tp = toothGeo.attributes.position;
+                for (let k = 0; k < tp.count; k++) {
+                    let px = tp.getX(k);
+                    let py = tp.getY(k);
+                    let pz = tp.getZ(k);
+                    const neckDir = isUpper ? py : -py;
+                    if (neckDir > 0) {
+                        const taper = 1.0 - 0.26 * neckDir;
+                        px *= taper;
+                        pz *= taper;
+                    }
+                    if (distFromCenter >= 0.32 && distFromCenter < 0.48 && neckDir < -0.15) {
+                        const tipFactor = 1.0 - Math.min(1, Math.hypot(px, pz) * 2.2);
+                        py += (isUpper ? -1 : 1) * tipFactor * 0.14;
+                    }
+                    tp.setXYZ(k, px * w, py * h, pz * d);
+                }
+                toothGeo.computeVertexNormals();
+
+                const tooth = new THREE.Mesh(toothGeo, toothMaterial);
+                tooth.position.set(tx, 0, tz);
+                tooth.rotation.y = angle;
+                tooth.rotation.x = isUpper ? 0.07 : -0.05;
+                archGroup.add(tooth);
+            }
+            return archGroup;
+        }
+
+        /**
+         * 建構一體化無接縫連續下頜骨 (Mandible：含完整左右下頜支、下頜角、冠突、下頜切跡與髁突)
+         */
+        function buildRealisticMandible() {
+            // 樞軸對齊顳下頜關節 (TMJ) 中心點 (0, -0.42, -0.08)
+            mandibleGroup.position.set(0, -0.42, -0.08);
+
+            // 1. 連續馬蹄形下頜體 (Mandibular Body) — 飽滿牙槽與下緣骨嵴
+            const bodyCurvePoints = [];
+            const segments = 56;
+            for (let i = 0; i <= segments; i++) {
+                const t = (i / segments) * 2 - 1;
+                const angle = t * (Math.PI * 0.49);
+                const bx = Math.sin(angle) * 0.37;
+                const bz = Math.cos(angle) * 0.46 + 0.54;
+                const by = -0.38 - (1 - Math.abs(t)) * 0.105;
+                bodyCurvePoints.push(new THREE.Vector3(bx, by, bz));
+            }
+            const bodyCurve = new THREE.CatmullRomCurve3(bodyCurvePoints);
+            const bodyGeo = new THREE.TubeGeometry(bodyCurve, 64, 0.095, 18, false);
+            bodyGeo.scale(0.84, 1.56, 1.0);
+            const bodyMesh = new THREE.Mesh(bodyGeo, boneMaterial);
+            bodyMesh.castShadow = true;
+            bodyMesh.receiveShadow = true;
+            mandibleGroup.add(bodyMesh);
+
+            // 頦隆凸 (Mental protuberance) 與頦結節
+            const chin = new THREE.Mesh(new THREE.SphereGeometry(0.125, 24, 18), boneMaterial);
+            chin.position.set(0, -0.49, 0.99);
+            chin.scale.set(1.24, 0.95, 0.72);
+            mandibleGroup.add(chin);
+
+            // 2. 左右下頜支 (Mandibular Ramus)、下頜角 (Gonion)、冠突 (Coronoid) 與髁突 (Condyle)
+            [-1, 1].forEach(side => {
+                // 頦孔 (Mental foramen)
+                const mentalForamen = new THREE.Mesh(new THREE.CircleGeometry(0.022, 16), darkCavityMaterial);
+                mentalForamen.position.set(side * 0.25, -0.44, 0.89);
+                mentalForamen.rotation.y = side * 0.56;
+                mandibleGroup.add(mentalForamen);
+
+                // 使用對稱雙向平面擠出建立完整下頜支，確保左右兩側完全對稱且無翻轉消失
+                const ramusShape = new THREE.Shape();
+                // 從前下緣（銜接下頜體磨牙後區）順時針描繪下頜角、後緣、髁突頸、下頜切跡至冠突
+                ramusShape.moveTo(0.46, -0.32);              // 前下緣銜接下頜體
+                ramusShape.quadraticCurveTo(0.24, -0.42, 0.08, -0.44); // 下頜體下緣向後延伸
+                ramusShape.quadraticCurveTo(-0.04, -0.44, -0.05, -0.32); // 圓潤下頜角 (Gonion)
+                ramusShape.lineTo(-0.02, -0.05);             // 下頜支後緣向上至髁突頸
+                ramusShape.quadraticCurveTo(0.03, -0.02, 0.08, -0.03); // 髁突基底
+                ramusShape.quadraticCurveTo(0.16, -0.14, 0.24, -0.12); // 深凹下頜切跡 (Mandibular notch)
+                ramusShape.quadraticCurveTo(0.31, -0.04, 0.35, 0.03);  // 銳利三角形冠突尖端 (Coronoid process)
+                ramusShape.quadraticCurveTo(0.39, -0.12, 0.46, -0.32); // 斜線 (Oblique line) 向下回歸下頜體
+                ramusShape.closePath();
+
+                const ramusGeo = new THREE.ExtrudeGeometry(ramusShape, {
+                    depth: 0.048,
+                    bevelEnabled: true,
+                    bevelSegments: 5,
+                    steps: 1,
+                    bevelSize: 0.016,
+                    bevelThickness: 0.016
+                });
+                // 置中厚度於 Z=0
+                ramusGeo.translate(0, 0, -0.024);
+
+                const ramusMesh = new THREE.Mesh(ramusGeo, boneMaterial);
+                // 定位於 TMJ 關節窩下方並微向內傾貼合下頜體後端
+                ramusMesh.position.set(side * 0.64, 0.02, -0.04);
+                ramusMesh.rotation.y = -Math.PI / 2 + side * 0.19;
+                ramusMesh.rotation.z = side * -0.04;
+                ramusMesh.castShadow = true;
+                ramusMesh.receiveShadow = true;
+                mandibleGroup.add(ramusMesh);
+
+                // 下頜骨髁突頭 (Mandibular Condyle Head) — 精準嵌入關節窩與關節盤下方
+                const condyle = new THREE.Mesh(new THREE.SphereGeometry(0.072, 22, 16), boneMaterial);
+                condyle.position.set(side * 0.66, 0.01, 0.01);
+                condyle.rotation.y = side * -0.26;
+                condyle.scale.set(1.42, 0.65, 0.78);
+                condyle.castShadow = true;
+                mandibleGroup.add(condyle);
+
+                // 髁突頸部加厚融合
+                const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.056, 0.13, 14), boneMaterial);
+                neck.position.set(side * 0.65, -0.05, 0.01);
+                neck.rotation.z = side * -0.12;
+                mandibleGroup.add(neck);
+            });
+
+            // 3. 下排牙齒 (Lower Dental Arch) — 精準對咬上排牙弓
+            const lowerTeethGroup = buildDentalArch(false);
+            lowerTeethGroup.position.set(0, -0.23, 0.62);
+            mandibleGroup.add(lowerTeethGroup);
+        }
+
+        /**
+         * 建構細膩立體鋸齒狀骨縫線 (Cranial Sutures)
+         */
+        function buildCranialSutures() {
+            const createJaggedCurve = (pointsFn, count, amplitude) => {
+                const pts = [];
+                for (let i = 0; i <= count; i++) {
+                    const t = i / count;
+                    const base = pointsFn(t);
+                    const jitter = (i % 2 === 0 ? 1 : -1) * amplitude * Math.sin(t * Math.PI);
+                    const dir = base.clone().normalize();
+                    base.addScaledVector(dir, 0.0025);
+                    base.x += jitter * 0.6;
+                    base.z += jitter * 0.6;
+                    pts.push(base);
+                }
+                const geo = new THREE.BufferGeometry().setFromPoints(pts);
+                return new THREE.Line(geo, sutureMaterial);
+            };
+
+            const coronalSuture = createJaggedCurve((t) => {
+                const angle = (t - 0.5) * Math.PI * 0.92;
+                const y = Math.cos(angle) * 0.95;
+                const x = Math.sin(angle) * 0.83;
+                const z = 0.38 - y * 0.25;
+                return new THREE.Vector3(x, y, z);
+            }, 130, 0.011);
+            suturesGroup.add(coronalSuture);
+
+            const sagittalSuture = createJaggedCurve((t) => {
+                const z = 0.36 - t * 1.08;
+                const y = Math.sqrt(Math.max(0.05, 1 - (z / 1.07) * (z / 1.07))) * 0.985;
+                return new THREE.Vector3(0, y, z);
+            }, 105, 0.010);
+            suturesGroup.add(sagittalSuture);
+
+            const lambdoidSuture = createJaggedCurve((t) => {
+                const angle = (t - 0.5) * Math.PI * 0.88;
+                const x = Math.sin(angle) * 0.80;
+                const y = Math.cos(angle) * 0.66 - 0.04;
+                const z = -0.64 - Math.abs(x) * 0.44 + y * 0.26;
+                return new THREE.Vector3(x, y, z);
+            }, 120, 0.011);
+            suturesGroup.add(lambdoidSuture);
+
+            [-1, 1].forEach(side => {
+                const squamousSuture = createJaggedCurve((t) => {
+                    const z = 0.28 - t * 0.72;
+                    const y = -0.22 + Math.sin(t * Math.PI) * 0.38;
+                    const x = side * (0.76 + Math.sin(t * Math.PI) * 0.05);
+                    return new THREE.Vector3(x, y, z);
+                }, 70, 0.008);
+                suturesGroup.add(squamousSuture);
+            });
+        }
+
+        // ==========================================
+        // 7. 建構 3D 神經與血管解剖路徑系統（含完整腦動脈分支）
+        // ==========================================
+        function addTubePath(targetGroup, points, radius, material, tubularSegments = 48) {
+            const curve = new THREE.CatmullRomCurve3(points);
+            const geo = new THREE.TubeGeometry(curve, tubularSegments, radius, 12, false);
+            const mesh = new THREE.Mesh(geo, material);
+            targetGroup.add(mesh);
+            return mesh;
+        }
+
+        function buildNeurovascularSystem() {
+            arteriesGroup = new THREE.Group();
+            veinsGroup = new THREE.Group();
+            nervesGroup = new THREE.Group();
+
+            // ------------------------------------------
+            // A. 動脈系統 (Arteries - 紅色)
+            // ------------------------------------------
+            // 1. 基底動脈 (Basilar Artery)
+            addTubePath(arteriesGroup, [
+                new THREE.Vector3(0.0, -0.50, -0.34),
+                new THREE.Vector3(0.0, -0.36, -0.20),
+                new THREE.Vector3(0.0, -0.20, -0.05),
+                new THREE.Vector3(0.0, -0.10, 0.04)
+            ], 0.020, arteryMaterial, 32);
+
+            // 2. 前交通動脈 (ACom) 連接左右大腦前動脈
+            addTubePath(arteriesGroup, [
+                new THREE.Vector3(-0.042, -0.12, 0.38),
+                new THREE.Vector3(0.0, -0.115, 0.39),
+                new THREE.Vector3(0.042, -0.12, 0.38)
+            ], 0.011, arteryMaterial, 12);
+
+            [-1, 1].forEach(side => {
+                // 3. 椎動脈 (Vertebral Artery) 經枕骨大孔入顱
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.14, -1.05, -0.50),
+                    new THREE.Vector3(side * 0.11, -0.78, -0.49),
+                    new THREE.Vector3(side * 0.08, -0.58, -0.45),
+                    new THREE.Vector3(side * 0.03, -0.50, -0.34)
+                ], 0.014, arteryMaterial);
+
+                // 後下小腦動脈 (PICA)
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.08, -0.56, -0.44),
+                    new THREE.Vector3(side * 0.22, -0.52, -0.54),
+                    new THREE.Vector3(side * 0.34, -0.42, -0.66),
+                    new THREE.Vector3(side * 0.26, -0.30, -0.74)
+                ], 0.0085, arteryBranchMaterial);
+
+                // 前下小腦動脈 (AICA)
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.01, -0.34, -0.18),
+                    new THREE.Vector3(side * 0.24, -0.36, -0.26),
+                    new THREE.Vector3(side * 0.44, -0.32, -0.38)
+                ], 0.0085, arteryBranchMaterial);
+
+                // 小腦上動脈 (SCA)
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.01, -0.12, 0.02),
+                    new THREE.Vector3(side * 0.22, -0.12, -0.10),
+                    new THREE.Vector3(side * 0.38, -0.16, -0.34),
+                    new THREE.Vector3(side * 0.34, -0.20, -0.62)
+                ], 0.0095, arteryBranchMaterial);
+
+                // 4. 大腦後動脈 (PCA) — P1段 + P2環池段 + 枕葉距狀溝與顳葉底面分支
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(0.0, -0.10, 0.04),
+                    new THREE.Vector3(side * 0.11, -0.11, 0.06),
+                    new THREE.Vector3(side * 0.24, -0.09, -0.06),
+                    new THREE.Vector3(side * 0.30, -0.03, -0.32),
+                    new THREE.Vector3(side * 0.24, 0.04, -0.62),
+                    new THREE.Vector3(side * 0.14, 0.10, -0.84)
+                ], 0.013, arteryMaterial, 52);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.28, -0.05, -0.22),
+                    new THREE.Vector3(side * 0.44, -0.08, -0.36),
+                    new THREE.Vector3(side * 0.50, -0.06, -0.56)
+                ], 0.008, arteryBranchMaterial);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.24, 0.04, -0.62),
+                    new THREE.Vector3(side * 0.18, 0.24, -0.78),
+                    new THREE.Vector3(side * 0.12, 0.38, -0.86)
+                ], 0.008, arteryBranchMaterial);
+
+                // 5. 後交通動脈 (PCom) 連接內頸動脈與大腦後動脈
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.15, -0.14, 0.20),
+                    new THREE.Vector3(side * 0.13, -0.125, 0.13),
+                    new THREE.Vector3(side * 0.11, -0.11, 0.06)
+                ], 0.009, arteryMaterial, 16);
+
+                // 6. 內頸動脈 (Internal Carotid Artery) — 頸段 + 岩段 + 海綿竇虹吸段 + 終末分叉
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.42, -1.05, -0.16),
+                    new THREE.Vector3(side * 0.42, -0.58, -0.15),
+                    new THREE.Vector3(side * 0.25, -0.48, -0.01),
+                    new THREE.Vector3(side * 0.20, -0.32, 0.06),
+                    new THREE.Vector3(side * 0.18, -0.22, 0.22),
+                    new THREE.Vector3(side * 0.15, -0.14, 0.20)
+                ], 0.018, arteryMaterial, 52);
+
+                // 眼動脈 (Ophthalmic Artery) 經視神經管入眼眶
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.18, -0.20, 0.23),
+                    new THREE.Vector3(side * 0.26, -0.04, 0.44),
+                    new THREE.Vector3(side * 0.35, 0.06, 0.72)
+                ], 0.0095, arteryBranchMaterial);
+
+                // 7. 大腦前動脈 (ACA) — A1水平段 + A2/A3胼胝體周圍拱形主幹 + 皮質支
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.15, -0.14, 0.20),
+                    new THREE.Vector3(side * 0.042, -0.12, 0.38),
+                    new THREE.Vector3(side * 0.035, 0.06, 0.56),
+                    new THREE.Vector3(side * 0.035, 0.30, 0.60),
+                    new THREE.Vector3(side * 0.04, 0.50, 0.38),
+                    new THREE.Vector3(side * 0.04, 0.58, 0.05),
+                    new THREE.Vector3(side * 0.04, 0.54, -0.32)
+                ], 0.0125, arteryMaterial, 56);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.035, 0.14, 0.58),
+                    new THREE.Vector3(side * 0.07, 0.22, 0.78),
+                    new THREE.Vector3(side * 0.10, 0.32, 0.88)
+                ], 0.008, arteryBranchMaterial);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.035, 0.34, 0.54),
+                    new THREE.Vector3(side * 0.06, 0.58, 0.56),
+                    new THREE.Vector3(side * 0.08, 0.74, 0.34),
+                    new THREE.Vector3(side * 0.08, 0.78, 0.02)
+                ], 0.0085, arteryBranchMaterial);
+
+                // 8. 大腦中動脈 (MCA) — M1水平段 + 豆紋動脈 + M2/M3/M4 外側溝與額頂顳皮質支
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.15, -0.14, 0.20),
+                    new THREE.Vector3(side * 0.36, -0.11, 0.24),
+                    new THREE.Vector3(side * 0.54, -0.02, 0.20),
+                    new THREE.Vector3(side * 0.66, 0.14, 0.02),
+                    new THREE.Vector3(side * 0.68, 0.28, -0.24),
+                    new THREE.Vector3(side * 0.60, 0.36, -0.50)
+                ], 0.0155, arteryMaterial, 52);
+
+                [-0.04, 0.02, 0.08].forEach((zOff, idx) => {
+                    addTubePath(arteriesGroup, [
+                        new THREE.Vector3(side * (0.26 + idx * 0.05), -0.12, 0.22 + zOff),
+                        new THREE.Vector3(side * (0.28 + idx * 0.05), 0.04, 0.21 + zOff),
+                        new THREE.Vector3(side * (0.31 + idx * 0.04), 0.18, 0.19 + zOff)
+                    ], 0.0055, arteryBranchMaterial, 16);
+                });
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.54, -0.02, 0.20),
+                    new THREE.Vector3(side * 0.62, 0.18, 0.42),
+                    new THREE.Vector3(side * 0.54, 0.44, 0.54),
+                    new THREE.Vector3(side * 0.42, 0.62, 0.48)
+                ], 0.009, arteryBranchMaterial);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.62, 0.08, 0.10),
+                    new THREE.Vector3(side * 0.70, 0.38, 0.14),
+                    new THREE.Vector3(side * 0.60, 0.68, 0.06),
+                    new THREE.Vector3(side * 0.44, 0.82, -0.06)
+                ], 0.009, arteryBranchMaterial);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.58, 0.02, 0.14),
+                    new THREE.Vector3(side * 0.72, -0.04, -0.12),
+                    new THREE.Vector3(side * 0.70, 0.02, -0.40)
+                ], 0.0085, arteryBranchMaterial);
+
+                // 9. 外頸動脈分支：面動脈、顳淺動脈與腦膜中動脈
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.52, -1.05, -0.05),
+                    new THREE.Vector3(side * 0.54, -0.78, 0.18),
+                    new THREE.Vector3(side * 0.50, -0.76, 0.48),
+                    new THREE.Vector3(side * 0.36, -0.52, 0.74),
+                    new THREE.Vector3(side * 0.22, -0.24, 0.90),
+                    new THREE.Vector3(side * 0.14, 0.02, 0.95)
+                ], 0.012, arteryBranchMaterial);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.56, -0.95, -0.10),
+                    new THREE.Vector3(side * 0.76, -0.35, -0.14),
+                    new THREE.Vector3(side * 0.80, 0.18, -0.06),
+                    new THREE.Vector3(side * 0.72, 0.62, 0.08)
+                ], 0.011, arteryBranchMaterial);
+
+                addTubePath(arteriesGroup, [
+                    new THREE.Vector3(side * 0.55, -0.70, -0.04),
+                    new THREE.Vector3(side * 0.44, -0.52, -0.02),
+                    new THREE.Vector3(side * 0.56, -0.22, 0.12),
+                    new THREE.Vector3(side * 0.68, 0.22, 0.20),
+                    new THREE.Vector3(side * 0.58, 0.62, 0.10)
+                ], 0.009, arteryBranchMaterial);
+            });
+
+            // ------------------------------------------
+            // B. 靜脈與靜脈竇系統 (Veins - 藍色)
+            // ------------------------------------------
+            addTubePath(veinsGroup, [
+                new THREE.Vector3(0.0, 0.42, 0.82),
+                new THREE.Vector3(0.0, 0.84, 0.38),
+                new THREE.Vector3(0.0, 0.90, -0.22),
+                new THREE.Vector3(0.0, 0.55, -0.76),
+                new THREE.Vector3(0.0, -0.12, -0.92)
+            ], 0.018, veinSinusMaterial, 64);
+
+            [-1, 1].forEach(side => {
+                addTubePath(veinsGroup, [
+                    new THREE.Vector3(0.0, -0.12, -0.92),
+                    new THREE.Vector3(side * 0.42, -0.18, -0.82),
+                    new THREE.Vector3(side * 0.66, -0.28, -0.56),
+                    new THREE.Vector3(side * 0.62, -0.45, -0.38),
+                    new THREE.Vector3(side * 0.48, -0.56, -0.27),
+                    new THREE.Vector3(side * 0.48, -1.05, -0.24)
+                ], 0.021, veinSinusMaterial, 60);
+
+                addTubePath(veinsGroup, [
+                    new THREE.Vector3(side * 0.15, 0.02, 0.94),
+                    new THREE.Vector3(side * 0.26, -0.26, 0.88),
+                    new THREE.Vector3(side * 0.42, -0.54, 0.70),
+                    new THREE.Vector3(side * 0.52, -0.78, 0.42),
+                    new THREE.Vector3(side * 0.49, -1.02, -0.12)
+                ], 0.012, veinMaterial);
+
+                addTubePath(veinsGroup, [
+                    new THREE.Vector3(side * 0.76, 0.15, -0.10),
+                    new THREE.Vector3(side * 0.72, -0.38, -0.16),
+                    new THREE.Vector3(side * 0.60, -0.75, -0.12),
+                    new THREE.Vector3(side * 0.52, -1.02, -0.18)
+                ], 0.010, veinMaterial);
+            });
+
+            // ------------------------------------------
+            // C. 腦神經與顏面神經系統 (Cranial Nerves - 金黃色)
+            // ------------------------------------------
+            [-1, 1].forEach(side => {
+                addTubePath(nervesGroup, [
+                    new THREE.Vector3(side * 0.10, 0.04, 0.22),
+                    new THREE.Vector3(side * 0.25, 0.06, 0.45),
+                    new THREE.Vector3(side * 0.36, 0.07, 0.75)
+                ], 0.013, nerveMaterial, 24);
+
+                const ganglionPos = new THREE.Vector3(side * 0.30, -0.34, 0.08);
+
+                addTubePath(nervesGroup, [
+                    ganglionPos,
+                    new THREE.Vector3(side * 0.30, -0.12, 0.38),
+                    new THREE.Vector3(side * 0.34, 0.12, 0.72),
+                    new THREE.Vector3(side * 0.28, 0.26, 0.96)
+                ], 0.0085, nerveBranchMaterial);
+
+                addTubePath(nervesGroup, [
+                    ganglionPos,
+                    new THREE.Vector3(side * 0.32, -0.28, 0.34),
+                    new THREE.Vector3(side * 0.32, -0.22, 0.66),
+                    new THREE.Vector3(side * 0.31, -0.21, 0.90)
+                ], 0.0095, nerveMaterial);
+
+                addTubePath(nervesGroup, [
+                    ganglionPos,
+                    new THREE.Vector3(side * 0.37, -0.53, 0.05),
+                    new THREE.Vector3(side * 0.46, -0.66, 0.24),
+                    new THREE.Vector3(side * 0.44, -0.74, 0.58),
+                    new THREE.Vector3(side * 0.25, -0.74, 0.98)
+                ], 0.011, nerveMaterial);
+
+                const stylomastoidExit = new THREE.Vector3(side * 0.64, -0.56, -0.29);
+                const parotidPlexus = new THREE.Vector3(side * 0.74, -0.54, -0.12);
+
+                addTubePath(nervesGroup, [
+                    new THREE.Vector3(side * 0.24, -0.32, -0.24),
+                    new THREE.Vector3(side * 0.56, -0.44, -0.28),
+                    stylomastoidExit,
+                    parotidPlexus
+                ], 0.011, nerveMaterial);
+
+                addTubePath(nervesGroup, [
+                    parotidPlexus,
+                    new THREE.Vector3(side * 0.78, -0.24, 0.12),
+                    new THREE.Vector3(side * 0.66, 0.16, 0.48)
+                ], 0.007, nerveBranchMaterial);
+
+                addTubePath(nervesGroup, [
+                    parotidPlexus,
+                    new THREE.Vector3(side * 0.76, -0.34, 0.28),
+                    new THREE.Vector3(side * 0.54, -0.26, 0.74)
+                ], 0.0075, nerveBranchMaterial);
+
+                addTubePath(nervesGroup, [
+                    parotidPlexus,
+                    new THREE.Vector3(side * 0.66, -0.74, 0.16),
+                    new THREE.Vector3(side * 0.44, -0.82, 0.64),
+                    new THREE.Vector3(side * 0.22, -0.78, 0.96)
+                ], 0.0075, nerveBranchMaterial);
+
+                addTubePath(nervesGroup, [
+                    new THREE.Vector3(side * 0.18, -0.42, -0.32),
+                    new THREE.Vector3(side * 0.48, -0.56, -0.27),
+                    new THREE.Vector3(side * 0.44, -0.86, -0.20),
+                    new THREE.Vector3(side * 0.42, -1.05, -0.18)
+                ], 0.009, nerveMaterial);
+
+                addTubePath(nervesGroup, [
+                    new THREE.Vector3(side * 0.12, -0.50, -0.38),
+                    new THREE.Vector3(side * 0.21, -0.58, -0.35),
+                    new THREE.Vector3(side * 0.34, -0.76, -0.14),
+                    new THREE.Vector3(side * 0.26, -0.72, 0.32),
+                    new THREE.Vector3(side * 0.12, -0.64, 0.62)
+                ], 0.0085, nerveBranchMaterial);
+            });
+
+            craniumGroup.add(arteriesGroup);
+            craniumGroup.add(veinsGroup);
+            craniumGroup.add(nervesGroup);
+        }
+
+        // ==========================================
+        // 8. 互動式 3D 標註點與知識卡片控制
+        // ==========================================
+        function createAnnotationElements() {
+            const layer = document.getElementById('annotations-layer');
+            layer.innerHTML = '';
+
+            ANATOMICAL_DATA.forEach(item => {
+                const marker = document.createElement('div');
+                let typeClass = '';
+                if (item.type === 'base') typeClass = 'marker-base';
+                else if (item.type === 'artery') typeClass = 'marker-artery';
+                else if (item.type === 'vein') typeClass = 'marker-vein';
+                else if (item.type === 'nerve') typeClass = 'marker-nerve';
+                else if (item.type === 'tmj') typeClass = 'marker-tmj';
+
+                marker.className = `annotation-marker pointer-events-auto ${typeClass}`;
+                marker.id = `marker-${item.id}`;
+                marker.innerHTML = `
+                    <div class="annotation-dot"></div>
+                    <div class="annotation-label">${item.name}</div>
+                `;
+                marker.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    selectAnnotation(item.id);
+                });
+                layer.appendChild(marker);
+            });
+        }
+
+        function updateAnnotationsPosition() {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+            const cameraDir = new THREE.Vector3();
+            camera.getWorldDirection(cameraDir);
+
+            ANATOMICAL_DATA.forEach(item => {
+                const marker = document.getElementById(`marker-${item.id}`);
+                if (!marker) return;
+
+                let typeVisible = true;
+                if ((item.type === 'bone' || item.type === 'base') && !showBones) typeVisible = false;
+                if (item.type === 'tmj' && (!showBones || !showTMJDetail)) typeVisible = false;
+                if (item.type === 'artery' && !showArteries) typeVisible = false;
+                if (item.type === 'vein' && !showVeins) typeVisible = false;
+                if (item.type === 'nerve' && !showNerves) typeVisible = false;
+                if (item.id === 'mandible' && !showMandible) typeVisible = false;
+
+                if (!showAnnotations || !typeVisible) {
+                    marker.style.display = 'none';
+                    return;
+                }
+
+                const worldPos = item.position.clone().applyMatrix4(skullGroup.matrixWorld);
+                const toPoint = worldPos.clone().sub(camera.position).normalize();
+                const isFacing = cameraDir.dot(toPoint) > 0.25;
+
+                const projected = worldPos.clone().project(camera);
+                const screenX = (projected.x * 0.5 + 0.5) * width;
+                const screenY = (-projected.y * 0.5 + 0.5) * height;
+
+                const isInBounds = screenX >= 20 && screenX <= width - 20 && screenY >= 50 && screenY <= height - 20 && projected.z < 1;
+
+                if (isFacing && isInBounds) {
+                    marker.style.display = 'block';
+                    marker.style.left = `${screenX}px`;
+                    marker.style.top = `${screenY}px`;
+                } else {
+                    marker.style.display = 'none';
+                }
+            });
+        }
+
+        function selectAnnotation(id) {
+            const item = ANATOMICAL_DATA.find(d => d.id === id);
+            if (!item) return;
+
+            activeAnnotationId = id;
+            document.querySelectorAll('.annotation-marker').forEach(el => el.classList.remove('active'));
+            const activeEl = document.getElementById(`marker-${id}`);
+            if (activeEl) activeEl.classList.add('active');
+
+            const catEl = document.getElementById('info-category');
+            catEl.textContent = item.category;
+
+            if (item.type === 'base') {
+                catEl.className = 'inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/40 mb-1';
+            } else if (item.type === 'artery') {
+                catEl.className = 'inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-rose-500/20 text-rose-300 border border-rose-400/40 mb-1';
+            } else if (item.type === 'vein') {
+                catEl.className = 'inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-blue-500/20 text-blue-300 border border-blue-400/40 mb-1';
+            } else if (item.type === 'nerve') {
+                catEl.className = 'inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-yellow-500/20 text-yellow-300 border border-yellow-400/40 mb-1';
+            } else if (item.type === 'tmj') {
+                catEl.className = 'inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 mb-1';
+            } else {
+                catEl.className = 'inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/30 mb-1';
+            }
+
+            document.getElementById('info-title').textContent = `${item.name}`;
+            document.getElementById('info-latin').textContent = item.latin;
+            document.getElementById('info-desc').textContent = item.desc;
+            document.getElementById('info-clinical').textContent = item.clinical;
+
+            const card = document.getElementById('info-card');
+            card.classList.remove('translate-x-[120%]', 'opacity-0');
+            card.classList.add('translate-x-0', 'opacity-100');
+
+            if (item.type === 'artery' || item.type === 'vein' || item.type === 'nerve') {
+                if (currentRenderMode === 'solid') {
+                    setRenderMode('xray');
+                }
+            }
+
+            if (item.type === 'base' && showMandible) {
+                toggleMandible(false);
+            }
+
+            const worldPos = item.position.clone().applyMatrix4(skullGroup.matrixWorld);
+            const focusDist = item.type === 'tmj' ? 1.85 : 3.35;
+            const viewOffset = worldPos.clone().normalize().multiplyScalar(focusDist);
+            if (item.type === 'base') {
+                viewOffset.y = -3.4;
+            }
+            targetCameraPos = viewOffset;
+            targetControlsTarget = worldPos.clone().multiplyScalar(0.35);
+            controls.autoRotate = false;
+            document.getElementById('toggle-autorotate').checked = false;
+        }
+
+        function closeInfoCard() {
+            activeAnnotationId = null;
+            document.querySelectorAll('.annotation-marker').forEach(el => el.classList.remove('active'));
+            const card = document.getElementById('info-card');
+            card.classList.add('translate-x-[120%]', 'opacity-0');
+            card.classList.remove('translate-x-0', 'opacity-100');
+        }
+
+        // ==========================================
+        // 9. 神經血管情境與圖層開關控制
+        // ==========================================
+        function applyNeuroPreset(preset) {
+            ['all', 'xray', 'foramina', 'willis'].forEach(p => {
+                const btn = document.getElementById(`scene-${p}`);
+                if (!btn) return;
+                if (p === preset) {
+                    btn.className = 'py-1.5 px-2 text-xs font-medium rounded-lg bg-sky-500 text-slate-950 font-semibold transition';
+                } else {
+                    btn.className = 'py-1.5 px-2 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition';
+                }
+            });
+
+            if (preset === 'all') {
+                toggleLayer('bones', true);
+                toggleLayer('arteries', true);
+                toggleLayer('veins', true);
+                toggleLayer('nerves', true);
+                setRenderMode('solid');
+            } else if (preset === 'xray') {
+                toggleLayer('bones', true);
+                toggleLayer('arteries', true);
+                toggleLayer('veins', true);
+                toggleLayer('nerves', true);
+                setRenderMode('xray');
+            } else if (preset === 'foramina') {
+                toggleLayer('bones', true);
+                toggleLayer('arteries', true);
+                toggleLayer('veins', true);
+                toggleLayer('nerves', true);
+                toggleMandible(false);
+                toggleForaminaHighlight(true);
+                setRenderMode('xray');
+                setPresetView('base');
+            } else if (preset === 'willis') {
+                toggleLayer('bones', true);
+                toggleLayer('arteries', true);
+                toggleLayer('veins', false);
+                toggleLayer('nerves', false);
+                setRenderMode('xray');
+                setPresetView('neuroXray');
+                selectAnnotation('circle_of_willis');
+            }
+        }
+
+        function toggleLayer(layerName, visible) {
+            if (layerName === 'bones') {
+                showBones = visible;
+                document.getElementById('toggle-bones').checked = visible;
+                applyBoneVisibility();
+            } else if (layerName === 'arteries') {
+                showArteries = visible;
+                document.getElementById('toggle-arteries').checked = visible;
+                if (arteriesGroup) arteriesGroup.visible = visible;
+            } else if (layerName === 'veins') {
+                showVeins = visible;
+                document.getElementById('toggle-veins').checked = visible;
+                if (veinsGroup) veinsGroup.visible = visible;
+            } else if (layerName === 'nerves') {
+                showNerves = visible;
+                document.getElementById('toggle-nerves').checked = visible;
+                if (nervesGroup) nervesGroup.visible = visible;
+            }
+        }
+
+        function applyBoneVisibility() {
+            if (craniumGroup) {
+                craniumGroup.children.forEach(child => {
+                    if (child === arteriesGroup || child === veinsGroup || child === nervesGroup || child === foraminaHighlightGroup) {
+                        return;
+                    }
+                    if (child === tmjDetailGroup) {
+                        child.visible = showBones && showTMJDetail;
+                        return;
+                    }
+                    child.visible = showBones;
+                });
+            }
+            if (mandibleGroup) {
+                mandibleGroup.visible = showBones && showMandible;
+            }
+        }
+
+        function setRenderMode(mode) {
+            currentRenderMode = mode;
+            ['solid', 'xray', 'wire'].forEach(m => {
+                const btn = document.getElementById(`mode-${m}`);
+                if (!btn) return;
+                if (m === mode) {
+                    btn.className = 'py-1.5 text-xs font-medium rounded-lg bg-sky-500 text-slate-950 font-semibold transition';
+                } else {
+                    btn.className = 'py-1.5 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition';
+                }
+            });
+
+            if (mode === 'solid') {
+                boneMaterial.wireframe = false;
+                boneMaterial.transparent = false;
+                boneMaterial.opacity = 1.0;
+                boneMaterial.depthWrite = true;
+                boneMaterial.color.setHex(0xf4ead5);
+                boneMaterial.emissive.setHex(0x000000);
+
+                innerBoneMaterial.wireframe = false;
+                innerBoneMaterial.transparent = false;
+                innerBoneMaterial.opacity = 1.0;
+                innerBoneMaterial.depthWrite = true;
+                innerBoneMaterial.color.setHex(0xdccbb0);
+
+                toothMaterial.wireframe = false;
+                toothMaterial.transparent = false;
+                toothMaterial.opacity = 1.0;
+
+                darkCavityMaterial.visible = true;
+            } else if (mode === 'xray') {
+                boneMaterial.wireframe = false;
+                boneMaterial.transparent = true;
+                boneMaterial.opacity = 0.22;
+                boneMaterial.depthWrite = false;
+                boneMaterial.color.setHex(0x38bdf8);
+                boneMaterial.emissive.setHex(0x0c4a6e);
+                boneMaterial.emissiveIntensity = 0.35;
+
+                innerBoneMaterial.wireframe = false;
+                innerBoneMaterial.transparent = true;
+                innerBoneMaterial.opacity = 0.26;
+                innerBoneMaterial.depthWrite = false;
+                innerBoneMaterial.color.setHex(0x7dd3fc);
+
+                toothMaterial.wireframe = false;
+                toothMaterial.transparent = true;
+                toothMaterial.opacity = 0.42;
+
+                darkCavityMaterial.visible = false;
+            } else if (mode === 'wire') {
+                boneMaterial.wireframe = true;
+                boneMaterial.transparent = true;
+                boneMaterial.opacity = 0.36;
+                boneMaterial.depthWrite = true;
+                boneMaterial.color.setHex(0x7dd3fc);
+                boneMaterial.emissive.setHex(0x0284c7);
+                boneMaterial.emissiveIntensity = 0.3;
+
+                innerBoneMaterial.wireframe = true;
+                innerBoneMaterial.transparent = true;
+                innerBoneMaterial.opacity = 0.36;
+                innerBoneMaterial.depthWrite = true;
+
+                toothMaterial.wireframe = true;
+                toothMaterial.transparent = true;
+                toothMaterial.opacity = 0.55;
+
+                darkCavityMaterial.visible = false;
+            }
+            boneMaterial.needsUpdate = true;
+            innerBoneMaterial.needsUpdate = true;
+            toothMaterial.needsUpdate = true;
+        }
+
+        function toggleAnnotations(checked) {
+            showAnnotations = checked;
+            document.getElementById('toggle-annotations').checked = checked;
+        }
+
+        function toggleMandible(checked) {
+            showMandible = checked;
+            const cb = document.getElementById('toggle-mandible');
+            if (cb) cb.checked = checked;
+            applyBoneVisibility();
+        }
+
+        function toggleTMJDetail(checked) {
+            showTMJDetail = checked;
+            const cb = document.getElementById('toggle-tmj');
+            if (cb) cb.checked = checked;
+            applyBoneVisibility();
+        }
+
+        function toggleForaminaHighlight(checked) {
+            const cb = document.getElementById('toggle-foramina');
+            if (cb) cb.checked = checked;
+            if (foraminaHighlightGroup) {
+                foraminaHighlightGroup.visible = checked;
+            }
+        }
+
+        function toggleAutoRotate(checked) {
+            controls.autoRotate = checked;
+            controls.autoRotateSpeed = 1.6;
+        }
+
+        // 雙相 TMJ 生物力學模擬：0-15° 鉸鏈旋轉 + 15-35° 髁突與關節盤向前下方滑動
+        function updateJawOpen(deg) {
+            const angleDeg = parseFloat(deg) || 0;
+            const labelEl = document.getElementById('jaw-angle-text');
+            if (labelEl) {
+                labelEl.textContent = `${angleDeg.toFixed(1)}°`;
+            }
+            if (mandibleGroup) {
+                const rad = THREE.MathUtils.degToRad(angleDeg);
+                const slideRatio = Math.max(0, (angleDeg - 12) / 23);
+                mandibleGroup.rotation.x = rad;
+                mandibleGroup.position.set(0, -0.42 - slideRatio * 0.032, -0.08 + slideRatio * 0.075);
+            }
+            if (tmjDetailGroup) {
+                const slideRatio = Math.max(0, (angleDeg - 12) / 23);
+                tmjDetailGroup.position.set(0, -slideRatio * 0.015, slideRatio * 0.045);
+            }
+        }
+
+        function toggleJawDemo() {
+            isJawDemoActive = !isJawDemoActive;
+            const btn = document.getElementById('btn-chew-demo');
+            if (btn) {
+                btn.textContent = isJawDemoActive ? '停止模擬' : '模擬咀嚼';
+                btn.className = isJawDemoActive
+                    ? 'px-2 py-0.5 text-[10px] rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-300 hover:bg-rose-500/30 transition'
+                    : 'px-2 py-0.5 text-[10px] rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 transition';
+            }
+        }
+
+        function setPresetView(view) {
+            controls.autoRotate = false;
+            document.getElementById('toggle-autorotate').checked = false;
+            targetControlsTarget = new THREE.Vector3(0, -0.08, 0);
+
+            switch (view) {
+                case 'threeQuarter':
+                    targetCameraPos = new THREE.Vector3(3.1, 0.55, 4.3);
+                    break;
+                case 'front':
+                    targetCameraPos = new THREE.Vector3(0, 0.0, 5.2);
+                    break;
+                case 'side':
+                    targetCameraPos = new THREE.Vector3(5.2, 0.05, 0.0);
+                    break;
+                case 'tmjCloseUp':
+                    toggleMandible(true);
+                    toggleTMJDetail(true);
+                    targetCameraPos = new THREE.Vector3(1.95, -0.32, 0.25);
+                    targetControlsTarget = new THREE.Vector3(0.68, -0.42, -0.08);
+                    selectAnnotation('tmj_complex');
+                    break;
+                case 'base':
+                    toggleMandible(false);
+                    toggleForaminaHighlight(true);
+                    targetCameraPos = new THREE.Vector3(0.0, -4.9, 0.35);
+                    targetControlsTarget = new THREE.Vector3(0, -0.45, 0.05);
+                    break;
+                case 'neuroXray':
+                    toggleLayer('bones', true);
+                    toggleLayer('arteries', true);
+                    toggleLayer('veins', true);
+                    toggleLayer('nerves', true);
+                    setRenderMode('xray');
+                    targetCameraPos = new THREE.Vector3(2.8, 1.35, 3.6);
+                    break;
+                case 'top':
+                    targetCameraPos = new THREE.Vector3(0, 5.2, 0.15);
+                    break;
+            }
+        }
+
+        function resetView() {
+            closeInfoCard();
+            toggleMandible(true);
+            toggleForaminaHighlight(false);
+            toggleLayer('bones', true);
+            toggleLayer('arteries', true);
+            toggleLayer('veins', true);
+            toggleLayer('nerves', true);
+            setRenderMode('solid');
+            setPresetView('threeQuarter');
+            isJawDemoActive = false;
+            const btn = document.getElementById('btn-chew-demo');
+            if (btn) btn.textContent = '模擬咀嚼';
+            document.getElementById('jaw-slider').value = 0;
+            updateJawOpen(0);
+        }
+
+        // ==========================================
+        // 10. 鍵盤與螢幕方向鈕連續旋轉控制
+        // ==========================================
+        function onKeyDown(e) {
+            const code = e.code;
+            keyState[code] = true;
+
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+                e.preventDefault();
+            }
+
+            if (code === 'KeyR') {
+                resetView();
+            } else if (code === 'KeyM') {
+                toggleMandible(!showMandible);
+            } else if (code === 'Space') {
+                const cb = document.getElementById('toggle-autorotate');
+                cb.checked = !cb.checked;
+                toggleAutoRotate(cb.checked);
+            } else if (code === 'Equal' || code === 'NumpadAdd') {
+                zoomCamera(0.88);
+            } else if (code === 'Minus' || code === 'NumpadSubtract') {
+                zoomCamera(1.14);
+            }
+        }
+
+        function onKeyUp(e) {
+            keyState[e.code] = false;
+        }
+
+        function startManualRotate(dir) {
+            manualRotateDir = dir;
+            controls.autoRotate = false;
+            document.getElementById('toggle-autorotate').checked = false;
+        }
+
+        function stopManualRotate() {
+            manualRotateDir = null;
+        }
+
+        function orbitCameraByAngles(deltaTheta, deltaPhi) {
+            const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+            const spherical = new THREE.Spherical().setFromVector3(offset);
+
+            spherical.theta += deltaTheta;
+            spherical.phi += deltaPhi;
+            spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, spherical.phi));
+
+            offset.setFromSpherical(spherical);
+            camera.position.copy(controls.target).add(offset);
+            camera.lookAt(controls.target);
+        }
+
+        function zoomCamera(scaleFactor) {
+            const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+            const dist = THREE.MathUtils.clamp(offset.length() * scaleFactor, controls.minDistance, controls.maxDistance);
+            offset.setLength(dist);
+            camera.position.copy(controls.target).add(offset);
+        }
+
+        function handleKeyboardAndButtonNavigation() {
+            const rotSpeed = 0.028;
+            let dTheta = 0;
+            let dPhi = 0;
+
+            if (keyState['ArrowLeft'] || keyState['KeyA'] || manualRotateDir === 'left') dTheta += rotSpeed;
+            if (keyState['ArrowRight'] || keyState['KeyD'] || manualRotateDir === 'right') dTheta -= rotSpeed;
+            if (keyState['ArrowUp'] || keyState['KeyW'] || manualRotateDir === 'up') dPhi -= rotSpeed;
+            if (keyState['ArrowDown'] || keyState['KeyS'] || manualRotateDir === 'down') dPhi += rotSpeed;
+
+            if (dTheta !== 0 || dPhi !== 0) {
+                targetCameraPos = null;
+                orbitCameraByAngles(dTheta, dPhi);
+            }
+        }
+
+        // ==========================================
+        // 11. 視窗自適應與主渲染迴圈
+        // ==========================================
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            const container = document.getElementById('canvas-container');
+            const w = Math.max(1, (container && container.clientWidth) || window.innerWidth);
+            const h = Math.max(1, (container && container.clientHeight) || window.innerHeight);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            try {
+                handleKeyboardAndButtonNavigation();
+
+                // 若開啟 TMJ 咀嚼循環展示，自動驅動旋轉與前滑動畫
+                if (isJawDemoActive) {
+                    jawDemoPhase += 0.032;
+                    const angle = (Math.sin(jawDemoPhase - Math.PI / 2) * 0.5 + 0.5) * 32;
+                    const slider = document.getElementById('jaw-slider');
+                    if (slider) slider.value = angle.toFixed(1);
+                    updateJawOpen(angle);
+                }
+
+                if (targetCameraPos && camera && controls) {
+                    camera.position.lerp(targetCameraPos, 0.085);
+                    controls.target.lerp(targetControlsTarget, 0.085);
+                    if (camera.position.distanceTo(targetCameraPos) < 0.02) {
+                        targetCameraPos = null;
+                    }
+                }
+
+                if (controls && typeof controls.update === 'function') {
+                    controls.update();
+                }
+                if (skullGroup) {
+                    skullGroup.updateMatrixWorld();
+                }
+
+                updateAnnotationsPosition();
+
+                if (renderer && scene && camera) {
+                    renderer.render(scene, camera);
+                }
+            } catch (err) {
+                showRuntimeError(err && err.message ? err.message : String(err));
+            }
+        }
+
+        function bootstrapViewer() {
+            try {
+                initScene();
+                animate();
+            } catch (err) {
+                showRuntimeError(err && err.message ? err.message : String(err));
+            }
+        }
+
+        if (document.readyState === 'complete' || document.readyState === 'interactive') {
+            bootstrapViewer();
+        } else {
+            window.addEventListener('DOMContentLoaded', bootstrapViewer);
+        }
+        window.addEventListener('load', function () {
+            if (!renderer) {
+                bootstrapViewer();
+            } else {
+                onWindowResize();
+            }
+        });
+    </script>
+</body>
+</html>
