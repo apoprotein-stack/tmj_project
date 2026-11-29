@@ -273,6 +273,9 @@
             <button onclick="setCameraPreset('neurovascular')" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-300 bg-rose-500/15 border border-rose-400/40 hover:bg-rose-500/30 transition flex items-center gap-1" data-preset="neurovascular">
                 <span>神經血管透視</span>
             </button>
+            <button onclick="setCameraPreset('tmj')" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-violet-300 bg-violet-500/15 border border-violet-400/40 hover:bg-violet-500/30 transition flex items-center gap-1" data-preset="tmj">
+                <span>TMJ 關節細節</span>
+            </button>
             <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
             <button onclick="resetView()" title="重置視角 (R)" class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/60 transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -363,6 +366,12 @@
                     <span class="text-xs font-medium text-amber-300 group-hover:text-amber-200 transition">顯示下頜骨 (M 鍵隱藏看顱底)</span>
                     <input type="checkbox" id="toggle-mandible" checked onchange="toggleMandible(this.checked)" class="sr-only peer">
                     <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500 relative"></div>
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer group">
+                    <span class="text-xs font-medium text-violet-300 group-hover:text-violet-200 transition">TMJ 關節盤與韌帶細節</span>
+                    <input type="checkbox" id="toggle-tmj" checked onchange="toggleTMJDetails(this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-violet-500 relative"></div>
                 </label>
 
                 <label class="flex items-center justify-between cursor-pointer group">
@@ -468,9 +477,9 @@
          */
 
         let scene, camera, renderer, controls;
-        let skullGroup, craniumGroup, mandibleGroup, suturesGroup, foraminaHighlightGroup;
+        let skullGroup, craniumGroup, mandibleGroup, suturesGroup, foraminaHighlightGroup, tmjGroup;
         let arteriesGroup, veinsGroup, nervesGroup;
-        let boneMaterial, innerBoneMaterial, toothMaterial, darkCavityMaterial, sutureMaterial;
+        let boneMaterial, innerBoneMaterial, toothMaterial, darkCavityMaterial, sutureMaterial, cartilageMaterial;
         let arteryMaterial, arteryBranchMaterial, veinMaterial, veinSinusMaterial, nerveMaterial, nerveBranchMaterial;
         let currentRenderMode = 'solid';
         let showBones = true;
@@ -979,6 +988,17 @@
                 clearcoatRoughness: 0.25
             });
 
+            cartilageMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xd6b47a,
+                roughness: 0.34,
+                metalness: 0.0,
+                transparent: true,
+                opacity: 0.86,
+                clearcoat: 0.28,
+                clearcoatRoughness: 0.38,
+                side: THREE.DoubleSide
+            });
+
             darkCavityMaterial = new THREE.MeshStandardMaterial({
                 color: 0x120d09,
                 roughness: 0.96,
@@ -1480,6 +1500,7 @@
          */
         function buildCranialBaseStructures() {
             const baseGroup = new THREE.Group();
+            tmjGroup = new THREE.Group();
 
             const addForamenRing = (x, y, z, rx, rz, rotY = 0) => {
                 const ringGeo = new THREE.RingGeometry(rx * 0.85, rx * 1.25, 24);
@@ -1591,6 +1612,58 @@
                 fossaMesh.scale.set(1.2, 0.45, 0.95);
                 baseGroup.add(fossaMesh);
 
+                // TMJ 關節細節：顳下頜窩與關節結節的軟骨覆蓋面
+                const temporalArticularSurface = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.105, 28, 20), cartilageMaterial
+                );
+                temporalArticularSurface.position.set(side * 0.68, -0.415, -0.035);
+                temporalArticularSurface.scale.set(1.42, 0.28, 0.82);
+                tmjGroup.add(temporalArticularSurface);
+
+                const articularTubercle = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.095, 24, 18), innerBoneMaterial
+                );
+                articularTubercle.position.set(side * 0.68, -0.355, 0.075);
+                articularTubercle.scale.set(1.30, 0.58, 0.72);
+                tmjGroup.add(articularTubercle);
+
+                // 橢圓形雙凹關節盤：位於顳骨關節面與下頜髁突之間
+                const articularDisc = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.095, 28, 18), cartilageMaterial
+                );
+                articularDisc.position.set(side * 0.68, -0.335, -0.035);
+                articularDisc.scale.set(1.22, 0.14, 0.56);
+                tmjGroup.add(articularDisc);
+
+                // 後盤組織（retrodiscal tissue）與關節囊後方填充
+                const retrodiscalTissue = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.07, 22, 16), cartilageMaterial
+                );
+                retrodiscalTissue.position.set(side * 0.68, -0.385, -0.135);
+                retrodiscalTissue.scale.set(0.92, 0.34, 0.62);
+                tmjGroup.add(retrodiscalTissue);
+
+                // 外耳道作為 TMJ 的後方解剖參照
+                const externalAcousticMeatus = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.035, 0.042, 0.12, 18), darkCavityMaterial
+                );
+                externalAcousticMeatus.position.set(side * 0.82, -0.425, -0.22);
+                externalAcousticMeatus.rotation.z = side * Math.PI / 2;
+                tmjGroup.add(externalAcousticMeatus);
+
+                // 外側韌帶：由顴弓側方連至髁突外側
+                const lateralLigamentCurve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(side * 0.77, -0.285, 0.05),
+                    new THREE.Vector3(side * 0.75, -0.31, -0.005),
+                    new THREE.Vector3(side * 0.69, -0.27, -0.06),
+                    new THREE.Vector3(side * 0.65, -0.19, 0.045)
+                ]);
+                const lateralLigament = new THREE.Mesh(
+                    new THREE.TubeGeometry(lateralLigamentCurve, 24, 0.009, 8, false),
+                    cartilageMaterial
+                );
+                tmjGroup.add(lateralLigament);
+
                 const mastoidGeo = new THREE.ConeGeometry(0.13, 0.28, 18);
                 const mastoidMesh = new THREE.Mesh(mastoidGeo, boneMaterial);
                 mastoidMesh.position.set(side * 0.78, -0.58, -0.46);
@@ -1642,6 +1715,7 @@
             addForamenRing(0, -0.575, -0.64, 0.22, 0.29);
 
             craniumGroup.add(baseGroup);
+            craniumGroup.add(tmjGroup);
         }
 
         /**
@@ -2460,6 +2534,13 @@
                     targetCameraPos = new THREE.Vector3(0, -4.6, 0.25);
                     targetControlsTarget.set(0, -0.35, 0);
                     break;
+                case 'tmj':
+                    // TMJ 側前方近距離視角：保留下頜髁突，將雙側關節區放在畫面中心
+                    if (tmjGroup) tmjGroup.visible = true;
+                    document.getElementById('toggle-tmj').checked = true;
+                    targetCameraPos = new THREE.Vector3(2.45, -0.18, 2.65);
+                    targetControlsTarget.set(0.58, -0.30, -0.04);
+                    break;
                 case 'neurovascular':
                     // 一鍵切換至神經血管透視檢視視角
                     applyNeuroFocus('seeThrough');
@@ -2622,7 +2703,7 @@
         function applyBoneVisibility() {
             if (craniumGroup) {
                 craniumGroup.children.forEach(child => {
-                    if (child !== arteriesGroup && child !== veinsGroup && child !== nervesGroup && child !== foraminaHighlightGroup) {
+                    if (child !== arteriesGroup && child !== veinsGroup && child !== nervesGroup && child !== foraminaHighlightGroup && child !== tmjGroup) {
                         child.visible = showBones;
                     }
                 });
@@ -2657,6 +2738,10 @@
             if (mandibleGroup) {
                 mandibleGroup.visible = checked && showBones;
             }
+        }
+
+        function toggleTMJDetails(checked) {
+            if (tmjGroup) tmjGroup.visible = checked;
         }
 
         function toggleForaminaHighlights(checked) {
